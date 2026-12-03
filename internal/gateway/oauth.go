@@ -38,6 +38,11 @@ func (g *Gateway) tierOAuth(tier config.Tier) *oauth.Connection {
 }
 
 func (g *Gateway) routeForModel(model string, tier config.Tier) (models.Route, error) {
+	if tier == "" {
+		if route, err := g.catalog.Route(model, g.zenNodes.Len() > 0, g.goNodes.Len() > 0, g.cfg.Anonymous); err == nil && route.ProviderID != "" {
+			return route, nil
+		}
+	}
 	if g.cfg.GoOAuth == nil && g.cfg.ZenOAuth == nil && !g.catalog.TierPending(config.TierGo) && !g.catalog.TierPending(config.TierZen) {
 		if tier != "" {
 			return g.catalog.RouteForTier(model, tier, g.zenNodes.Len() > 0, g.goNodes.Len() > 0)

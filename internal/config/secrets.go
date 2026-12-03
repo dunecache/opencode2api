@@ -68,6 +68,20 @@ func (r *Redactor) Replace(cfg Config) {
 	values = append(values, cfg.ServerKeys...)
 	values = append(values, cfg.ZenKeys...)
 	values = append(values, cfg.GoKeys...)
+	for _, provider := range cfg.EffectiveProviders() {
+		values = append(values, provider.Keys...)
+		if parsed, err := url.Parse(provider.BaseURL); err == nil && parsed.User != nil {
+			values = append(values, provider.BaseURL, parsed.User.Username())
+			if password, ok := parsed.User.Password(); ok {
+				values = append(values, password)
+			}
+		}
+		for name, value := range provider.Headers {
+			if sensitiveHeader(name) {
+				values = append(values, value)
+			}
+		}
+	}
 	for _, connection := range []*oauth.Connection{cfg.GoOAuth, cfg.ZenOAuth} {
 		if connection == nil {
 			continue
@@ -121,6 +135,18 @@ func (r *Redactor) String(value string) string {
 		return value
 	}
 	return replacer.Replace(value)
+}
+
+// sensitiveHeader reports whether a configured provider header is likely to
+// carry a credential and should therefore be scrubbed from logs.
+func sensitiveHeader(name string) bool {
+	name = strings.ToLower(name)
+	for _, marker := range []string{"authorization", "api-key", "apikey", "token", "secret", "key"} {
+		if strings.Contains(name, marker) {
+			return true
+		}
+	}
+	return false
 }
 
 // Fingerprint returns the first 16 hex digits of the SHA-256 of value. It is

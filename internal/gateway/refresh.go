@@ -184,7 +184,7 @@ func (g *Gateway) RefreshCatalog(ctx context.Context) {
 	go func() {
 		defer wg.Done()
 		if g.cfg.GoOAuth == nil {
-			goModels = g.refreshTier(ctx, g.cfg.Upstream.Go, g.goNodes)
+			goModels = g.refreshTier(ctx, g.providerBaseURL(config.TierGo), g.goNodes)
 		}
 	}()
 	go func() {
@@ -269,13 +269,13 @@ func (g *Gateway) refreshProtocolCapabilities(ctx context.Context) (modelcatalog
 // refreshZen lists the Zen models with the Zen keys and, when that fails and
 // the anonymous tier is enabled, with the public credential instead.
 func (g *Gateway) refreshZen(ctx context.Context) []string {
-	if models := g.refreshTier(ctx, g.cfg.Upstream.Zen, g.zenNodes); models != nil {
+	if models := g.refreshTier(ctx, g.providerBaseURL(config.TierZen), g.zenNodes); models != nil {
 		return models
 	}
 	if !g.cfg.Anonymous {
 		return nil
 	}
-	return g.refreshAnonymousTier(ctx, g.cfg.Upstream.Anonymous)
+	return g.refreshAnonymousTier(ctx, g.anonymousBaseURL())
 }
 
 // refreshAnonymousTier lists models with the public credential, one anonymous

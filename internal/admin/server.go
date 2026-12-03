@@ -275,6 +275,7 @@ func (a *Server) handlePutConfig(w http.ResponseWriter, r *http.Request) {
 		Rotation:          current.Rotation,
 		GoOAuth:           current.GoOAuth,
 		ZenOAuth:          current.ZenOAuth,
+		Providers:         current.Providers,
 		Listen:            update.Listen, ServerKeys: serverKeys, ZenKeys: zenKeys, GoKeys: goKeys, Anonymous: update.Anonymous, Warp: update.Warp, Proxies: proxies, ProxyFile: update.ProxyFile,
 		ProxyBindings: proxyBindings,
 		Upstream:      update.Upstream, Retry: update.Retry, Models: update.Models, Performance: update.Performance, Logging: update.Logging, Prefer: update.Prefer,
@@ -288,6 +289,7 @@ func (a *Server) handlePutConfig(w http.ResponseWriter, r *http.Request) {
 		candidate.GoOAuth = latest.GoOAuth
 		candidate.ZenOAuth = latest.ZenOAuth
 		candidate.ServerKeyMetadata = latest.ServerKeyMetadata
+		candidate.Providers = latest.Providers
 		candidate.Rotation = latest.Rotation
 		candidate.WebUI.Username = latest.WebUI.Username
 		candidate.WebUI.PasswordHash = latest.WebUI.PasswordHash

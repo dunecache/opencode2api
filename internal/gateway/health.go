@@ -233,10 +233,17 @@ func (g *Gateway) handleModels(w http.ResponseWriter, _ *http.Request) {
 		// Tier-scoped metadata: the advertised context window must match
 		// the tier that will serve the request (anonymous ⇒ Zen).
 		md := g.catalog.MetadataForTier(model, route.Tier)
+		ownedBy := "opencode"
+		if route.ProviderID != "" {
+			ownedBy = route.ProviderID
+		}
 		entry := map[string]any{
-			"id": model, "object": "model", "created": now, "owned_by": "opencode",
+			"id": model, "object": "model", "created": now, "owned_by": ownedBy,
 			"metadata":        md,
 			"native_protocol": route.Protocol,
+		}
+		if route.ProviderID != "" {
+			entry["provider"] = route.ProviderID
 		}
 		if route.Protocol == wire.SystemOne {
 			entry["supported_endpoints"] = []string{"/v1/systemone"}

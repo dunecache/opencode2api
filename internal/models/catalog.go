@@ -21,6 +21,10 @@ type Route struct {
 	ID       string
 	Tier     config.Tier
 	Protocol wire.Protocol
+	// ProviderID names the third-party provider serving the route. It is empty
+	// for OpenCode tier routes, whose base URL, keys and auth come from the
+	// legacy Zen/Go pools.
+	ProviderID string
 	// Protocols is the native protocol for each possible upstream tier. Zen
 	// and Go intentionally do not share one global protocol: OpenCode's
 	// catalog currently exposes, for example, MiniMax through Chat on Zen and
@@ -48,6 +52,7 @@ type RouteDiagnostic struct {
 	AvailableZen         bool                          `json:"available_zen"`
 	AvailableGo          bool                          `json:"available_go"`
 	Tier                 config.Tier                   `json:"tier,omitempty"`
+	ProviderID           string                        `json:"provider,omitempty"`
 	Anonymous            bool                          `json:"anonymous"`
 	KeyID                string                        `json:"key_id,omitempty"`
 	Channel              string                        `json:"channel,omitempty"`
@@ -82,6 +87,16 @@ type ModelCatalog struct {
 	freeOnly        bool
 	oauthTiers      map[config.Tier]bool
 	pendingTiers    map[config.Tier]bool
+	// providerModels holds the models served by configured third-party
+	// providers, keyed by the model ID a client sends. They bypass OpenCode
+	// tier discovery and route to the provider's own base URL and credentials.
+	providerModels map[string]ProviderModel
+}
+
+// ProviderModel describes one model served by a third-party provider.
+type ProviderModel struct {
+	ProviderID string
+	Protocol   wire.Protocol
 }
 
 // CatalogSnapshot summarizes the catalog for health reporting. Exposed counts
@@ -111,7 +126,8 @@ func Catalog(prefer config.Tier, overrides map[string]string) *ModelCatalog {
 		zen: map[string]bool{}, goModels: map[string]bool{}, protocols: protocols,
 		nativeProtocols: map[config.Tier]map[string]wire.Protocol{config.TierZen: {}, config.TierGo: {}},
 		unsupported:     map[config.Tier]map[string]bool{config.TierZen: {}, config.TierGo: {}}, prefer: prefer,
-		cacheSource: "none",
+		cacheSource:    "none",
+		providerModels: map[string]ProviderModel{},
 	}
 }
 
@@ -176,6 +192,26 @@ func (c *ModelCatalog) freeOnlyErrorLocked(model string) error {
 		return fmt.Errorf("model %q is not free and models.free_only is enabled", model)
 	}
 	return nil
+}
+
+// ReplaceProviderModels installs the models served by configured third-party
+// providers. It is independent of the OpenCode catalog refresh, so a tier
+// refresh never drops them.
+func (c *ModelCatalog) ReplaceProviderModels(models map[string]ProviderModel) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if len(models) == 0 {
+		c.providerModels = map[string]ProviderModel{}
+		return
+	}
+	replaced := make(map[string]ProviderModel, len(models))
+	for id, item := range models {
+		if strings.TrimSpace(id) == "" {
+			continue
+		}
+		replaced[id] = item
+	}
+	c.providerModels = replaced
 }
 
 // Replace installs freshly listed model IDs and keeps the capability data.
@@ -307,12 +343,17 @@ func (c *ModelCatalog) CopyState(source *ModelCatalog) {
 	for tier, pending := range source.pendingTiers {
 		pendingTiers[tier] = pending
 	}
+	providerModels := make(map[string]ProviderModel, len(source.providerModels))
+	for model, item := range source.providerModels {
+		providerModels[model] = item
+	}
 	source.mu.RUnlock()
 	c.mu.Lock()
 	c.zen, c.goModels, c.nativeProtocols, c.unsupported, c.updatedAt = zen, goModels, native, unsupported, updatedAt
 	c.modelMeta = meta
 	c.oauthTiers = oauthTiers
 	c.pendingTiers = pendingTiers
+	c.providerModels = providerModels
 	c.cacheSource, c.stale = cacheSource, stale
 	c.mu.Unlock()
 }
@@ -331,6 +372,13 @@ func (c *ModelCatalog) Route(model string, hasZenKeys, hasGoKeys, hasAnonymous b
 func (c *ModelCatalog) routeLocked(model string, hasZenKeys, hasGoKeys, hasAnonymous bool) (Route, error) {
 	if c.availability != nil && c.availability.Disabled(model) {
 		return Route{}, fmt.Errorf("model %q is disabled after a failed availability check; restore it in the WebUI or wait for the next probe", model)
+	}
+	if providerModel, ok := c.providerModels[model]; ok {
+		tier := config.Tier(providerModel.ProviderID)
+		return Route{
+			ID: model, Tier: tier, Protocol: providerModel.Protocol, ProviderID: providerModel.ProviderID,
+			Protocols: map[config.Tier]wire.Protocol{tier: providerModel.Protocol},
+		}, nil
 	}
 	if err := c.freeOnlyErrorLocked(model); err != nil {
 		return Route{}, err
@@ -530,6 +578,7 @@ func (c *ModelCatalog) Diagnostic(model string, requested wire.Protocol, hasZenK
 	diagnostic.NativeProtocol = route.Protocol
 	diagnostic.NativeProtocols = route.Protocols
 	diagnostic.Tier, diagnostic.Anonymous = route.Tier, route.Anonymous
+	diagnostic.ProviderID = route.ProviderID
 	diagnostic.KeyTiers = append([]config.Tier(nil), route.KeyTiers...)
 	return diagnostic
 }
@@ -556,11 +605,14 @@ func (c *ModelCatalog) List() []string {
 }
 
 func (c *ModelCatalog) modelIDsLocked() []string {
-	seen := make(map[string]bool, len(c.zen)+len(c.goModels))
+	seen := make(map[string]bool, len(c.zen)+len(c.goModels)+len(c.providerModels))
 	for model := range c.zen {
 		seen[model] = true
 	}
 	for model := range c.goModels {
+		seen[model] = true
+	}
+	for model := range c.providerModels {
 		seen[model] = true
 	}
 	return sortedSetKeys(seen)
@@ -632,6 +684,9 @@ func (c *ModelCatalog) Supported(model string) bool {
 func (c *ModelCatalog) Known(model string) bool {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
+	if _, ok := c.providerModels[model]; ok {
+		return true
+	}
 	if c.protocols[model] != "" {
 		return true
 	}
@@ -690,6 +745,9 @@ func (c *ModelCatalog) MetadataForTier(model string, tier config.Tier) Metadata 
 }
 
 func (c *ModelCatalog) supportedLocked(model string) bool {
+	if _, ok := c.providerModels[model]; ok {
+		return true
+	}
 	if len(c.zen) == 0 && len(c.goModels) == 0 {
 		return true
 	}

@@ -33,6 +33,7 @@ import (
 	"opencode2api/internal/models"
 	"opencode2api/internal/oauth"
 	wire "opencode2api/internal/protocol"
+	"opencode2api/internal/provider"
 	"opencode2api/internal/rotation"
 	"opencode2api/internal/telemetry"
 	"opencode2api/internal/warp"
@@ -74,6 +75,7 @@ const proxyUnavailableMessage = "all proxies are unavailable; the upstream could
 type Gateway struct {
 	rotation   *rotation.Manager
 	cfg        config.Config
+	providers  *provider.Registry
 	logger     *slog.Logger
 	redactor   *config.Redactor
 	transports *proxyTransports
@@ -145,6 +147,7 @@ func New(cfg config.Config, logger *slog.Logger, monitor *telemetry.Metrics, war
 	redactor.Replace(cfg)
 	gateway := &Gateway{
 		cfg:            cfg,
+		providers:      provider.New(cfg),
 		rotation:       rotationManager,
 		logger:         logger,
 		redactor:       redactor,
@@ -159,6 +162,7 @@ func New(cfg config.Config, logger *slog.Logger, monitor *telemetry.Metrics, war
 		freeTierBlock:  time.Duration(cfg.Performance.FreeTierBlockSeconds) * time.Second,
 	}
 	gateway.restoreOAuthCatalog()
+	gateway.catalog.ReplaceProviderModels(gateway.providerModelSet())
 	return gateway, nil
 }
 
@@ -727,6 +731,25 @@ func (g *Gateway) forwardSystemOne(w http.ResponseWriter, r *http.Request, body 
 // request cannot be converted for is skipped; only a conversion failure on
 // the preferred tier is an error.
 func (g *Gateway) prepareRouteBodies(from wire.Protocol, route models.Route, input map[string]any) (map[config.Tier][]byte, error) {
+	if route.ProviderID != "" {
+		if g.providers == nil {
+			return nil, fmt.Errorf("provider %q is not configured", route.ProviderID)
+		}
+		item, ok := g.providers.ByID(route.ProviderID)
+		if !ok {
+			return nil, fmt.Errorf("provider %q is not configured", route.ProviderID)
+		}
+		protocol := route.ProtocolFor(route.Tier)
+		upstreamPayload, err := wire.PrepareRequest(from, protocol, input, item.BaseURL)
+		if err != nil {
+			return nil, fmt.Errorf("prepare %s upstream request: %w", route.ProviderID, err)
+		}
+		encoded, err := jsonutil.Marshal(upstreamPayload)
+		if err != nil {
+			return nil, errors.New("request contains unsupported JSON values")
+		}
+		return map[config.Tier][]byte{route.Tier: encoded}, nil
+	}
 	tiers := make([]config.Tier, 0, len(route.KeyTiers)+1)
 	seen := make(map[config.Tier]bool, len(route.KeyTiers)+1)
 	addTier := func(tier config.Tier) {
@@ -746,9 +769,9 @@ func (g *Gateway) prepareRouteBodies(from wire.Protocol, route models.Route, inp
 	bodies := make(map[config.Tier][]byte, len(tiers))
 	for _, tier := range tiers {
 		protocol := route.ProtocolFor(tier)
-		baseURL := g.cfg.Upstream.Zen
+		baseURL := g.providerBaseURL(config.TierZen)
 		if tier == config.TierGo {
-			baseURL = g.cfg.Upstream.Go
+			baseURL = g.providerBaseURL(config.TierGo)
 		}
 		if connection := g.tierOAuth(tier); connection != nil && !route.Anonymous {
 			oauthRoute, ok := connection.Routes[route.ID]

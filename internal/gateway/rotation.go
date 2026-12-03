@@ -255,7 +255,7 @@ func (g *Gateway) rotationAttempt(parent context.Context, w http.ResponseWriter,
 			result.err = errors.New("no proxy")
 			return result
 		}
-		req, requestErr := upstreamRequest(ctx, g.cfg.Upstream.Go, route.Protocol, body, ids, node.key)
+		req, requestErr := upstreamRequest(ctx, g.providerBaseURL(config.TierGo), route.Protocol, body, ids, node.key)
 		if requestErr != nil {
 			result.err = requestErr
 			return result

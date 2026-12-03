@@ -154,6 +154,9 @@ func debugKeyOverrideFrom(ctx context.Context) (DebugKeyOverride, bool) {
 // buffered (up to 1 MiB) so it can be read again. Debug key overrides skip the
 // replay so the Playground sees the selected key's own answer.
 func (g *Gateway) doUpstream(ctx context.Context, route models.Route, bodies map[config.Tier][]byte, ids identity.RequestIDs) (*http.Response, models.Route, error) {
+	if route.ProviderID != "" {
+		return g.doProviderUpstream(ctx, route, bodies, ids)
+	}
 	resp, effectiveRoute, attempts, err := g.doUpstreamTiers(ctx, route, bodies, ids, 0)
 	if _, selected := debugKeyOverrideFrom(ctx); selected || !effectiveRoute.Anonymous && g.tierOAuth(effectiveRoute.Tier) != nil {
 		return resp, effectiveRoute, err
@@ -674,7 +677,7 @@ func (g *Gateway) doAnonymousUpstream(ctx context.Context, route models.Route, b
 // order (v2 first, v1 as fallback).
 func (g *Gateway) anonymousUpstreams() []string {
 	// v1 := strings.TrimRight(models.V1Base, "/")
-	primary := strings.TrimRight(g.cfg.Upstream.Anonymous, "/")
+	primary := strings.TrimRight(g.anonymousBaseURL(), "/")
 	if primary == "" {
 		// Config normalization fills this; keep the v2 default for a zero-value
 		// config so this never falls through to the retired v1 lane.
@@ -919,9 +922,9 @@ func (g *Gateway) shapeKeyBody(ctx context.Context, body []byte, route models.Ro
 	if !g.catalog.IsFreeModel(route.ID) {
 		return body, nil, false
 	}
-	baseURL := g.cfg.Upstream.Zen
+	baseURL := g.providerBaseURL(config.TierZen)
 	if tier == config.TierGo {
-		baseURL = g.cfg.Upstream.Go
+		baseURL = g.providerBaseURL(config.TierGo)
 	}
 	shaped, renames := prepareAnonymousBody(body, route.ProtocolFor(tier), models.IsV1Upstream(baseURL), g.requestEnvironment(ctx))
 	return shaped, renames, !bytes.Equal(shaped, body)
@@ -942,10 +945,10 @@ func (g *Gateway) doSelectedKeyUpstream(ctx context.Context, route models.Route,
 		return g.doOAuthUpstream(ctx, route, bodies, ids, attemptOffset)
 	}
 	nodes := g.zenNodes
-	baseURL := g.cfg.Upstream.Zen
+	baseURL := g.providerBaseURL(config.TierZen)
 	if override.Tier == config.TierGo {
 		nodes = g.goNodes
-		baseURL = g.cfg.Upstream.Go
+		baseURL = g.providerBaseURL(config.TierGo)
 	}
 	node := nodes.NodeByID(override.KeyID)
 	if node == nil {
@@ -1033,10 +1036,10 @@ func (g *Gateway) doKeyUpstream(ctx context.Context, route models.Route, bodies 
 	}()
 	var lastErr error
 	nodes := g.zenNodes
-	baseURL := g.cfg.Upstream.Zen
+	baseURL := g.providerBaseURL(config.TierZen)
 	if route.Tier == config.TierGo {
 		nodes = g.goNodes
-		baseURL = g.cfg.Upstream.Go
+		baseURL = g.providerBaseURL(config.TierGo)
 	}
 	cursor := nodes.CursorFor(ids.Session)
 	if nodes.Len() == 0 {

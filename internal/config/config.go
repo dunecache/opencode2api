@@ -42,6 +42,7 @@ type Config struct {
 	ProxyFile         string                       `json:"proxyfile"`
 	ProxyBindings     map[string]string            `json:"proxy_bindings,omitempty"`
 	Upstream          UpstreamConfig               `json:"upstream"`
+	Providers         []ProviderConfig             `json:"providers,omitempty"`
 	Retry             RetryConfig                  `json:"retry"`
 	Models            ModelsConfig                 `json:"models"`
 	Performance       PerformanceConfig            `json:"performance"`
@@ -381,6 +382,9 @@ func Normalize(path string, cfg Config) (Config, error) {
 	// A placeholder copied from the documentation is not a credential. Treating
 	// it as one routes every free-model failure into a 401 from the keyed tier.
 	cfg = DropPlaceholderKeys(cfg)
+	if err := normalizeProviders(&cfg); err != nil {
+		return Config{}, err
+	}
 	cfg.ProxyFile = strings.TrimSpace(cfg.ProxyFile)
 	if err := resolveProxyFiles(path, &cfg); err != nil {
 		return Config{}, err
@@ -629,6 +633,7 @@ func Clone(cfg Config) Config {
 	cfg.ServerKeyMetadata = metadata
 	cfg.ZenKeys = append([]string(nil), cfg.ZenKeys...)
 	cfg.GoKeys = append([]string(nil), cfg.GoKeys...)
+	cfg.Providers = cloneProviders(cfg.Providers)
 	cfg.GoOAuth = cloneOAuth(cfg.GoOAuth)
 	cfg.ZenOAuth = cloneOAuth(cfg.ZenOAuth)
 	cfg.Proxies = append([]string(nil), cfg.Proxies...)
