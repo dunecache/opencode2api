@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"errors"
@@ -240,8 +241,15 @@ func (g *Gateway) doWarpAnonymousUpstream(ctx context.Context, route models.Rout
 	upstreams := g.anonymousUpstreams()
 	prepared := make([][]byte, len(upstreams))
 	renames := make([]*wire.ToolRenames, len(upstreams))
+	shapedBodies := make([]bool, len(upstreams))
+	shape := g.anonymousSupportsAgentShape()
 	for index, baseURL := range upstreams {
+		if !shape {
+			prepared[index] = rawBody
+			continue
+		}
 		prepared[index], renames[index] = prepareAnonymousBody(rawBody, protocol, models.IsV1Upstream(baseURL), g.requestEnvironment(ctx))
+		shapedBodies[index] = !bytes.Equal(prepared[index], rawBody)
 	}
 	// A 429 is scoped to the exit that carried it, so the request keeps
 	// rotating exits until the configured attempt budget is spent; only then
@@ -276,7 +284,7 @@ func (g *Gateway) doWarpAnonymousUpstream(ctx context.Context, route models.Rout
 			if ctx.Err() != nil {
 				break
 			}
-			setRequestShape(ctx, false, renames[index])
+			setRequestShape(ctx, shapedBodies[index], renames[index])
 			attempts++
 			if meta := telemetry.MetaFromContext(ctx); meta != nil {
 				meta.Attempts = attemptOffset + attempts

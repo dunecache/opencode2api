@@ -57,7 +57,7 @@ func (g *Gateway) resolvedEffort(model string, tier config.Tier, protocol wire.P
 // free tier by prepareAnonymousBody. v1 reports whether the probe targets the
 // v1 lane (models.IsV1Upstream), which selects the 1.x toolset instead of the
 // 2.x one.
-func probePayload(model string, protocol wire.Protocol, effort string, v1 bool, environment *config.PromptEnvironmentConfig) ([]byte, error) {
+func probePayload(model string, protocol wire.Protocol, effort string, v1 bool, environment *config.PromptEnvironmentConfig, shape bool) ([]byte, error) {
 	if protocol == wire.SystemOne {
 		// TypeSafe's native boolean type is "noul", not JSON Schema boolean.
 		return json.Marshal(map[string]any{"model": model, "state": "1 + 1 = 2", "questions": map[string]any{
@@ -75,6 +75,9 @@ func probePayload(model string, protocol wire.Protocol, effort string, v1 bool, 
 	b, err := json.Marshal(converted)
 	if err != nil {
 		return nil, err
+	}
+	if !shape {
+		return b, nil
 	}
 	shaped, _ := prepareAnonymousBody(b, protocol, v1, environment)
 	return shaped, nil
@@ -165,8 +168,12 @@ func (g *Gateway) probeFreeModel(ctx context.Context, model string) probeResult 
 		if ctx.Err() != nil {
 			return probeResult{reason: "canceled"}
 		}
+		shape := g.tierSupportsAgentShape(config.TierZen)
+		if lane.name == "anonymous" {
+			shape = g.anonymousSupportsAgentShape()
+		}
 		run := func(effort string) probeResult {
-			return g.probeAttempt(ctx, lane.client, lane.baseURL, lane.key, model, protocol, ids, effort, lane.warp)
+			return g.probeAttempt(ctx, lane.client, lane.baseURL, lane.key, model, protocol, ids, effort, shape, lane.warp)
 		}
 		result = run("")
 		result.channel = lane.name
@@ -224,8 +231,8 @@ func (g *Gateway) probeFreeModel(ctx context.Context, model string) probeResult 
 // document has the protocol's result field; a failure carries a reason code
 // (http_<status>, model_unavailable, probe_timeout, warp_unavailable, ...) and
 // whether the upstream rejected the reasoning effort.
-func (g *Gateway) probeAttempt(parent context.Context, client *http.Client, baseURL, key, model string, protocol wire.Protocol, ids identity.RequestIDs, effort string, overWARP bool) probeResult {
-	b, err := probePayload(model, protocol, effort, models.IsV1Upstream(baseURL), g.cfg.Upstream.PromptEnvironment)
+func (g *Gateway) probeAttempt(parent context.Context, client *http.Client, baseURL, key, model string, protocol wire.Protocol, ids identity.RequestIDs, effort string, shape, overWARP bool) probeResult {
+	b, err := probePayload(model, protocol, effort, models.IsV1Upstream(baseURL), g.cfg.Upstream.PromptEnvironment, shape)
 	if err != nil {
 		return probeResult{reason: "request_conversion_error"}
 	}

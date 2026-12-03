@@ -79,6 +79,44 @@ func providerProtocol(style config.ProviderAPIStyle) wire.Protocol {
 	return wire.Chat
 }
 
+// providerHasTransform reports whether item opts into transform.
+func providerHasTransform(item config.ProviderConfig, transform string) bool {
+	for _, candidate := range item.Transforms {
+		if candidate == transform {
+			return true
+		}
+	}
+	return false
+}
+
+// tierSupportsAgentShape reports whether the provider backing a legacy
+// OpenCode tier opts into the OpenCode agent shaping transform. A gateway
+// without a registry keeps the historical behavior for Zen and Go.
+func (g *Gateway) tierSupportsAgentShape(tier config.Tier) bool {
+	if g.providers == nil {
+		return tier == config.TierZen || tier == config.TierGo
+	}
+	item, ok := g.providers.ForTier(tier)
+	if !ok {
+		return false
+	}
+	return providerHasTransform(item, config.ProviderTransformOpenCodeAgentShape)
+}
+
+// anonymousSupportsAgentShape reports whether the keyless provider opts into
+// the OpenCode agent shaping transform. A gateway without a registry keeps the
+// historical behavior.
+func (g *Gateway) anonymousSupportsAgentShape() bool {
+	if g.providers == nil {
+		return true
+	}
+	item, ok := g.providers.Anonymous()
+	if !ok {
+		return false
+	}
+	return providerHasTransform(item, config.ProviderTransformOpenCodeAgentShape)
+}
+
 // providerProxy returns the transport generic providers use. It prefers the
 // direct route when configured and otherwise reuses the first proxy, so
 // provider traffic obeys the same transport settings as the rest of the

@@ -511,11 +511,10 @@ func (g *Gateway) handleInference(external wire.Protocol) http.HandlerFunc {
 			wire.WriteError(w, external, http.StatusBadGateway, "upstream response exceeds 64 MiB", "upstream_error", ids.Request)
 			return
 		}
-		if upstreamRoute.Anonymous || shape.shaped {
-			// The anonymous lane, and a key-tier request shaped like it, is
-			// force-streamed upstream (see prepareAnonymousBody); collapse
-			// the events back into the single document this non-streaming
-			// client asked for.
+		if shape.shaped {
+			// A shaped request is force-streamed upstream (see
+			// prepareAnonymousBody); collapse the events back into the single
+			// document this non-streaming client asked for.
 			collapsed, err := wire.CollapseStream(bytes.NewReader(responseBody), upstreamRoute.Protocol, model)
 			if err != nil {
 				g.logger.Warn("forced stream collapse failed", "component", "conversion", "event", "stream_collapse_failed", "request_id", ids.Request, "model", model, "anonymous", upstreamRoute.Anonymous, "source_protocol", upstreamRoute.Protocol, "error", err)

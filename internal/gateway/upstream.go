@@ -509,8 +509,15 @@ func (g *Gateway) doAnonymousUpstream(ctx context.Context, route models.Route, b
 	upstreams := g.anonymousUpstreams()
 	preparedBodies := make([][]byte, len(upstreams))
 	toolRenames := make([]*wire.ToolRenames, len(upstreams))
+	shapedBodies := make([]bool, len(upstreams))
+	shape := g.anonymousSupportsAgentShape()
 	for i, baseURL := range upstreams {
+		if !shape {
+			preparedBodies[i] = rawBody
+			continue
+		}
 		preparedBodies[i], toolRenames[i] = prepareAnonymousBody(rawBody, protocol, models.IsV1Upstream(baseURL), g.requestEnvironment(ctx))
+		shapedBodies[i] = !bytes.Equal(preparedBodies[i], rawBody)
 	}
 	for proxies < limit {
 		if ctx.Err() != nil {
@@ -541,7 +548,7 @@ func (g *Gateway) doAnonymousUpstream(ctx context.Context, route models.Route, b
 				}
 				break
 			}
-			setRequestShape(ctx, false, toolRenames[index])
+			setRequestShape(ctx, shapedBodies[index], toolRenames[index])
 			attempts++
 			if meta := telemetry.MetaFromContext(ctx); meta != nil {
 				meta.Attempts = attemptOffset + attempts
@@ -919,6 +926,9 @@ func (g *Gateway) dumpOutboundBodies(route models.Route, bodies map[config.Tier]
 // body changed so the gateway can collapse the SSE stream a non-streaming
 // client receives back.
 func (g *Gateway) shapeKeyBody(ctx context.Context, body []byte, route models.Route, tier config.Tier) ([]byte, *wire.ToolRenames, bool) {
+	if !g.tierSupportsAgentShape(tier) {
+		return body, nil, false
+	}
 	if !g.catalog.IsFreeModel(route.ID) {
 		return body, nil, false
 	}
