@@ -1120,6 +1120,19 @@
                         值可为 minimal、low、medium、high、xhigh、max 或 none；空对象表示不覆盖。
                       </p>
                     </div>
+                    <div class="field full">
+                      <label for="c-reasoning-supported" data-i18n="config.reasoning.supported">
+                        按模型声明支持的档位（JSON）
+                      </label>
+                      <textarea
+                        id="c-reasoning-supported"
+                        spellcheck="false"
+                        placeholder='{"model-id":["low","medium","high"]}'
+                      ></textarea>
+                      <p class="section-caption" data-i18n="config.reasoning.supportedNote">
+                        客户端请求的档位不在列表中时会回退到 auto；空对象表示不限制。
+                      </p>
+                    </div>
                   </div>
                 </section>
                 <section class="section">

@@ -207,18 +207,65 @@ func (g *Gateway) availableModels() ([]modelcatalog.Route, modelcatalog.CatalogS
 
 // reasoningLevels are the effort values the gateway accepts and forwards, from
 // lowest to highest. "auto" and "none" are gateway controls, not levels.
-var reasoningLevels = []string{"minimal", "low", "medium", "high", "xhigh", "max"}
+var reasoningLevels = config.ReasoningLevels
 
-// reasoningEfforts lists the levels a reasoning model can be asked for. When an
-// "auto" probe has found the highest level the upstream accepts, the list stops
-// there so clients do not offer levels that would be rejected.
-func (g *Gateway) reasoningEfforts(model string, route modelcatalog.Route) []string {
+// supportedEfforts returns the levels model accepts, lowest to highest. A
+// saved per-model list wins; otherwise an "auto" effort uses the probed
+// ceiling; otherwise every canonical level is offered (fail open).
+func (g *Gateway) supportedEfforts(model string, tier config.Tier, protocol wire.Protocol) []string {
+	if configured := g.cfg.Reasoning.SupportedByModel[model]; len(configured) > 0 {
+		return slices.Clone(configured)
+	}
 	if g.cfg.ForcedEffort(model) == "auto" {
-		if ceiling := slices.Index(reasoningLevels, g.resolvedEffort(model, route.Tier, route.Protocol)); ceiling >= 0 {
+		if ceiling := slices.Index(reasoningLevels, g.autoEffort(model, tier, protocol)); ceiling >= 0 {
 			return slices.Clone(reasoningLevels[:ceiling+1])
 		}
 	}
 	return slices.Clone(reasoningLevels)
+}
+
+// reasoningEfforts lists the levels a reasoning model can be asked for.
+func (g *Gateway) reasoningEfforts(model string, route modelcatalog.Route) []string {
+	return g.supportedEfforts(model, route.Tier, route.Protocol)
+}
+
+// applyEffort validates a client-stated level against the levels model accepts.
+// An unsupported level is cleared so the gateway can fall back to auto (the
+// probed ceiling or the forced default) instead of forwarding a level the
+// upstream may reject. A supported level is left untouched.
+func (g *Gateway) applyEffort(protocol wire.Protocol, body map[string]any, model string, tier config.Tier) {
+	if body == nil {
+		return
+	}
+	requested := wire.ClientEffort(protocol, body)
+	if requested != "" && requested != "none" && requested != "auto" {
+		supported := g.supportedEfforts(model, tier, protocol)
+		if !slices.Contains(supported, requested) {
+			if g.logger != nil {
+				g.logger.Info("reasoning effort not supported; falling back to auto",
+					"component", "reasoning", "event", "effort_fallback",
+					"model", model, "requested", requested, "supported", supported)
+			}
+			wire.ClearEffort(protocol, body)
+			if fallback := g.fallbackEffort(model, tier, protocol); fallback != "" {
+				wire.ForcedEffort(protocol, body, fallback)
+			}
+			return
+		}
+	}
+	if effort := g.resolvedEffort(model, tier, protocol); effort != "" {
+		wire.ForcedEffort(protocol, body, effort)
+	}
+}
+
+// fallbackEffort resolves the level to apply after an unsupported client level
+// was cleared. An operator-set level wins; otherwise the probed auto ceiling is
+// used, which is "" when the model has no verified level.
+func (g *Gateway) fallbackEffort(model string, tier config.Tier, protocol wire.Protocol) string {
+	if g.cfg.ForcedEffort(model) != "" {
+		return g.resolvedEffort(model, tier, protocol)
+	}
+	return g.autoEffort(model, tier, protocol)
 }
 
 // handleModels lists every servable model with its tier-scoped metadata in
@@ -262,7 +309,7 @@ func (g *Gateway) handleModels(w http.ResponseWriter, _ *http.Request) {
 		if md.MaxOutput > 0 {
 			entry["max_output"] = md.MaxOutput
 		}
-		if md.Reasoning {
+		if md.Reasoning || len(g.cfg.Reasoning.SupportedByModel[model]) > 0 {
 			entry["reasoning"] = true
 			entry["supports_reasoning"] = true
 			efforts := g.reasoningEfforts(model, route)

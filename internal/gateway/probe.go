@@ -36,6 +36,12 @@ func (g *Gateway) resolvedEffort(model string, tier config.Tier, protocol wire.P
 	if effort != "auto" {
 		return effort
 	}
+	return g.autoEffort(model, tier, protocol)
+}
+
+// autoEffort returns the level a recent availability probe confirmed for this
+// protocol on the free Zen tier, or "" when no level is known.
+func (g *Gateway) autoEffort(model string, tier config.Tier, protocol wire.Protocol) string {
 	// Only the free Zen tier is actively probed. Never transfer observations
 	// to a different protocol/tier, or guess a level for an unprobed model.
 	if tier != config.TierZen || protocol == wire.SystemOne || g.availability == nil || !g.catalog.IsFreeModel(model) {

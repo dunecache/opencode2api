@@ -135,6 +135,66 @@ func clientEffortExplicit(protocol Protocol, body map[string]any) bool {
 	}
 }
 
+// ClientEffort returns the reasoning level a prepared upstream body states in
+// its protocol's native slot, lowercased. "auto", "none", and blank values are
+// returned as-is so callers can tell them apart from an absent level.
+func ClientEffort(protocol Protocol, body map[string]any) string {
+	if body == nil {
+		return ""
+	}
+	switch protocol {
+	case Chat:
+		return normalizedEffortString(body["reasoning_effort"])
+	case Responses:
+		return normalizedEffortString(jsonutil.AnyAt(body, "reasoning", "effort"))
+	case Anthropic:
+		if effort := normalizedEffortString(jsonutil.AnyAt(body, "output_config", "effort")); effort != "" {
+			return effort
+		}
+		return normalizedEffortString(body["effort"])
+	default:
+		return ""
+	}
+}
+
+func normalizedEffortString(value any) string {
+	effort, ok := value.(string)
+	if !ok {
+		return ""
+	}
+	return strings.ToLower(strings.TrimSpace(effort))
+}
+
+// ClearEffort removes a client-stated reasoning level so the gateway can apply
+// its own resolved level. Anthropic's thinking budget implies a level, so the
+// thinking block is removed with it; unrelated fields are left intact.
+func ClearEffort(protocol Protocol, body map[string]any) {
+	if body == nil {
+		return
+	}
+	switch protocol {
+	case Chat:
+		delete(body, "reasoning_effort")
+	case Responses:
+		if reasoning, ok := body["reasoning"].(map[string]any); ok {
+			delete(reasoning, "effort")
+			if len(reasoning) == 0 {
+				delete(body, "reasoning")
+			}
+		}
+		delete(body, "reasoning_effort")
+	case Anthropic:
+		if outputConfig, ok := body["output_config"].(map[string]any); ok {
+			delete(outputConfig, "effort")
+			if len(outputConfig) == 0 {
+				delete(body, "output_config")
+			}
+		}
+		delete(body, "effort")
+		delete(body, "thinking")
+	}
+}
+
 // applyAnthropicForcedEffort writes a forced level into an Anthropic body and
 // keeps the thinking block and max_tokens consistent with it.
 //

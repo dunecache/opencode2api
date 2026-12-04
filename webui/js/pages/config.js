@@ -109,6 +109,7 @@ function fillConfig(value) {
   const reasoning = value.reasoning || {};
   $("#c-reasoning-effort").value = reasoning.effort || "";
   $("#c-reasoning-by-model").value = JSON.stringify(reasoning.effort_by_model || {}, null, 2);
+  $("#c-reasoning-supported").value = JSON.stringify(reasoning.supported_by_model || {}, null, 2);
   $("#c-idle").value = value.performance.max_idle_conns;
   $("#c-idle-host").value = value.performance.max_idle_conns_per_host;
   $("#c-max-host").value = value.performance.max_conns_per_host;
@@ -176,6 +177,7 @@ async function save(event) {
       reasoning: {
         effort: $("#c-reasoning-effort").value,
         effort_by_model: JSON.parse($("#c-reasoning-by-model").value || "{}"),
+        supported_by_model: JSON.parse($("#c-reasoning-supported").value || "{}"),
       },
       performance: {
         ...current.performance,

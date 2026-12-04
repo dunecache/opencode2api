@@ -747,6 +747,7 @@ func (g *Gateway) prepareRouteBodies(from wire.Protocol, route models.Route, inp
 			return nil, fmt.Errorf("prepare %s upstream request: %w", route.ProviderID, err)
 		}
 		upstreamPayload["model"] = providerUpstreamModel(item, route.ID)
+		g.applyEffort(protocol, upstreamPayload, route.ID, route.Tier)
 		encoded, err := jsonutil.Marshal(upstreamPayload)
 		if err != nil {
 			return nil, errors.New("request contains unsupported JSON values")
@@ -795,9 +796,7 @@ func (g *Gateway) prepareRouteBodies(from wire.Protocol, route models.Route, inp
 			}
 			return nil, fmt.Errorf("prepare %s upstream request: %w", tier, err)
 		}
-		if effort := g.resolvedEffort(jsonutil.StringAt(upstreamPayload, "model"), tier, protocol); effort != "" {
-			wire.ForcedEffort(protocol, upstreamPayload, effort)
-		}
+		g.applyEffort(protocol, upstreamPayload, route.ID, tier)
 		encoded, err := jsonutil.Marshal(upstreamPayload)
 		if err != nil {
 			return nil, errors.New("request contains unsupported JSON values")

@@ -356,6 +356,9 @@ const DICTIONARY = {
       "config.reasoning.byModel": "Per-model overrides (JSON)",
       "config.reasoning.byModelNote":
         "Values may be minimal, low, medium, high, xhigh, max, or none; an empty object means no overrides.",
+      "config.reasoning.supported": "Per-model supported levels (JSON)",
+      "config.reasoning.supportedNote":
+        "A client level not listed for the model falls back to auto; an empty object means no restriction.",
       "config.performance.title": "Performance and logging",
       "config.performance.caption": "A hot reload still keeps the in-process accumulated totals.",
       "config.performance.idleTimeout": "Idle timeout (seconds)",
@@ -1062,6 +1065,9 @@ const DICTIONARY = {
       "config.reasoning.byModel": "Ghi đè theo mô hình (JSON)",
       "config.reasoning.byModelNote":
         "Giá trị có thể là minimal, low, medium, high, xhigh, max hoặc none; đối tượng rỗng nghĩa là không ghi đè.",
+      "config.reasoning.supported": "Mức hỗ trợ theo mô hình (JSON)",
+      "config.reasoning.supportedNote":
+        "Mức do client yêu cầu không có trong danh sách sẽ tự động chuyển về auto; đối tượng rỗng nghĩa là không giới hạn.",
       "config.performance.title": "Hiệu năng và nhật ký",
       "config.performance.caption": "Nạp lại nóng vẫn giữ số liệu tích lũy trong bộ nhớ tiến trình.",
       "config.performance.idleTimeout": "Idle Timeout (giây)",
@@ -1737,6 +1743,9 @@ const DICTIONARY = {
       "config.reasoning.byModel": "Override per modello (JSON)",
       "config.reasoning.byModelNote":
         "I valori possono essere minimal, low, medium, high, xhigh, max o none; un oggetto vuoto significa nessun override.",
+      "config.reasoning.supported": "Livelli supportati per modello (JSON)",
+      "config.reasoning.supportedNote":
+        "Un livello richiesto dal client non presente nell'elenco torna su auto; un oggetto vuoto significa nessuna restrizione.",
       "config.performance.title": "Prestazioni e registri",
       "config.performance.caption":
         "Un hot reload conserva comunque i totali accumulati nel processo.",

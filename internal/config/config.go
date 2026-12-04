@@ -69,7 +69,17 @@ type ReasoningConfig struct {
 	// never set, matching how the rest of the optional surface is persisted.
 	Effort        string            `json:"effort,omitempty"`
 	EffortByModel map[string]string `json:"effort_by_model,omitempty"`
+	// SupportedByModel lists the levels each model accepts, keyed by the model
+	// ID clients call (including any provider prefix). When a model has an
+	// entry, a client-requested level outside it is treated as "auto" instead
+	// of being forwarded. Entries hold canonical levels only; "auto" and
+	// "none" are gateway controls, never list members.
+	SupportedByModel map[string][]string `json:"supported_by_model,omitempty"`
 }
+
+// ReasoningLevels lists the canonical effort levels, ordered lowest to highest.
+// "auto" and "none" are gateway controls and are never levels.
+var ReasoningLevels = []string{"minimal", "low", "medium", "high", "xhigh", "max"}
 
 // WarpConfig controls the optional Cloudflare WARP egress. While enabled,
 // free-model traffic on the anonymous lane and the free Zen-key fallback is
@@ -556,6 +566,13 @@ func normalizeReasoning(cfg *Config) error {
 	if err := validateEffort("reasoning.effort", cfg.Reasoning.Effort); err != nil {
 		return err
 	}
+	if err := normalizeEffortByModel(cfg); err != nil {
+		return err
+	}
+	return normalizeSupportedByModel(cfg)
+}
+
+func normalizeEffortByModel(cfg *Config) error {
 	if cfg.Reasoning.EffortByModel == nil {
 		return nil
 	}
@@ -582,6 +599,69 @@ func normalizeReasoning(cfg *Config) error {
 	}
 	cfg.Reasoning.EffortByModel = normalized
 	return nil
+}
+
+func normalizeSupportedByModel(cfg *Config) error {
+	if cfg.Reasoning.SupportedByModel == nil {
+		return nil
+	}
+	if len(cfg.Reasoning.SupportedByModel) == 0 {
+		cfg.Reasoning.SupportedByModel = nil
+		return nil
+	}
+	normalized := make(map[string][]string, len(cfg.Reasoning.SupportedByModel))
+	for model, levels := range cfg.Reasoning.SupportedByModel {
+		key := strings.TrimSpace(model)
+		if key == "" {
+			return errors.New("reasoning.supported_by_model must not contain an empty model ID")
+		}
+		canonical, err := canonicalEfforts(levels, fmt.Sprintf("reasoning.supported_by_model[%q]", key))
+		if err != nil {
+			return err
+		}
+		if len(canonical) > 0 {
+			normalized[key] = canonical
+		}
+	}
+	if len(normalized) == 0 {
+		cfg.Reasoning.SupportedByModel = nil
+		return nil
+	}
+	cfg.Reasoning.SupportedByModel = normalized
+	return nil
+}
+
+// canonicalEfforts lowercases, deduplicates, and orders levels canonically.
+// Blank entries are ignored; anything that is not a canonical level is an
+// error so a typo cannot silently shrink the accepted set.
+func canonicalEfforts(values []string, name string) ([]string, error) {
+	seen := make(map[string]bool, len(values))
+	for _, raw := range values {
+		level := strings.ToLower(strings.TrimSpace(raw))
+		if level == "" {
+			continue
+		}
+		if !isReasoningLevel(level) {
+			return nil, fmt.Errorf("%s contains unsupported level %q; use minimal, low, medium, high, xhigh, or max", name, raw)
+		}
+		seen[level] = true
+	}
+	ordered := make([]string, 0, len(seen))
+	for _, level := range ReasoningLevels {
+		if seen[level] {
+			ordered = append(ordered, level)
+		}
+	}
+	return ordered, nil
+}
+
+func isReasoningLevel(value string) bool {
+	for _, level := range ReasoningLevels {
+		if value == level {
+			return true
+		}
+	}
+	return false
 }
 
 // validateEffort accepts the levels the OpenAI and Anthropic surfaces define
@@ -659,6 +739,13 @@ func Clone(cfg Config) Config {
 			efforts[model] = effort
 		}
 		cfg.Reasoning.EffortByModel = efforts
+	}
+	if cfg.Reasoning.SupportedByModel != nil {
+		supported := make(map[string][]string, len(cfg.Reasoning.SupportedByModel))
+		for model, levels := range cfg.Reasoning.SupportedByModel {
+			supported[model] = append([]string(nil), levels...)
+		}
+		cfg.Reasoning.SupportedByModel = supported
 	}
 	if cfg.ProxyBindings != nil {
 		bindings := make(map[string]string, len(cfg.ProxyBindings))
