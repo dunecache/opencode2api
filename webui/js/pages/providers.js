@@ -97,13 +97,23 @@ function renderRow(provider) {
     );
   }
 
-  const modelCount = (provider.models || []).length;
+  const exposedModels = (provider.models || []).map(
+    (model) => (provider.model_prefix || "") + model,
+  );
+  const modelCount = exposedModels.length;
   const prefix = provider.model_prefix
     ? el("span", {
         class: "providers-hint",
         text: t(`前缀 ${provider.model_prefix}`, "providers.modelPrefixHint", provider.model_prefix),
       })
     : null;
+  const modelList = el("span", {
+    class: "providers-model-list mono",
+    title: exposedModels.join("\n") || t("暂无模型", "providers.empty"),
+    text: exposedModels.length
+      ? `${modelCount} · ${exposedModels.join(", ")}`
+      : countText(0),
+  });
 
   return el("tr", {}, [
     el("td", {}, [
@@ -126,10 +136,7 @@ function renderRow(provider) {
     ]),
     el("td", { class: "num", text: countText((provider.keys || []).length) }),
     el("td", {}, [
-      el("div", { class: "providers-models" }, [
-        el("span", { text: countText(modelCount) }),
-        prefix,
-      ]),
+      el("div", { class: "providers-models" }, [modelList, prefix]),
     ]),
     el("td", { class: "providers-discovery", text: discoveryText(provider) }),
     el("td", {}, [actions]),
@@ -426,7 +433,7 @@ function openEditor(source, mode) {
       hint: t("每行一个模型，可留空由模型发现自动填充。", "providers.hint.models"),
     }),
     editorField(t("模型前缀", "providers.field.modelPrefix"), prefixInput, {
-      hint: t("客户端使用“前缀+模型名”调用，转发时会去掉该前缀。", "providers.hint.modelPrefix"),
+      hint: t("客户端使用“前缀/模型名”调用，转发时会去掉该前缀。", "providers.hint.modelPrefix"),
     }),
   ]);
 

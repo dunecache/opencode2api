@@ -17,6 +17,8 @@ test/
 
 *.rotation.json
 .rotation-*.tmp
+.availability-*.tmp
+.models-catalog-*.tmp
 
 # Local credentials, deployment backups, and verification artifacts
 .local/

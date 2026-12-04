@@ -179,7 +179,11 @@ func officialTool(protocol wire.Protocol, name string, v1 bool, platform string)
 
 // officialToolset renders the full official set for a lane.
 func officialToolset(protocol wire.Protocol, v1 bool, platform string) []any {
-	names := officialToolNames(v1)
+	return officialToolsetFor(protocol, officialToolNames(v1), v1, platform)
+}
+
+// officialToolsetFor renders the named official tools in wire shape.
+func officialToolsetFor(protocol wire.Protocol, names []string, v1 bool, platform string) []any {
 	tools := make([]any, 0, len(names))
 	for _, name := range names {
 		tools = append(tools, officialTool(protocol, name, v1, platform))
@@ -217,6 +221,54 @@ func v1BashDescription(base, platform string) string {
 		base = strings.Replace(base, "Executes a given bash command", "Executes a given shell command", 1)
 		return strings.Replace(base, "OS: linux, Shell: bash", "OS: unknown, Shell: unknown", 1)
 	}
+}
+
+// declaredClientToolNames lists the tool names a client declared, before any
+// wire renaming. The prompt uses it to drop guidance for tools the client
+// cannot execute.
+func declaredClientToolNames(payload map[string]any, protocol wire.Protocol) []string {
+	names := []string{}
+	if raw, ok := payload["tools"].([]any); ok {
+		for _, item := range raw {
+			entry, ok := item.(map[string]any)
+			if !ok {
+				continue
+			}
+			if name, ok := renamableToolName(protocol, entry); ok {
+				names = append(names, name)
+			}
+		}
+	}
+	if protocol == wire.Chat || protocol == wire.Responses {
+		if legacy, ok := payload["functions"].([]any); ok {
+			for _, rawEntry := range legacy {
+				if entry, ok := rawEntry.(map[string]any); ok {
+					if name := jsonutil.StringAt(entry, "name"); name != "" {
+						names = append(names, name)
+					}
+				}
+			}
+		}
+	}
+	return names
+}
+
+// filterUnusableOfficialTools drops appended official tools the client never
+// declared an equivalent for, so the model cannot call tools the client cannot
+// run. A client that declared no tools at all keeps the full official set.
+const filterUnusableOfficialTools = true
+
+func usableOfficialNames(renames *wire.ToolRenames, names, declaredNames []string) []string {
+	if len(declaredNames) == 0 {
+		return names
+	}
+	kept := make([]string, 0, len(names))
+	for _, name := range names {
+		if _, ok := renames.Official(name); ok {
+			kept = append(kept, name)
+		}
+	}
+	return kept
 }
 
 // renameAndCompleteTools makes the tool list read as an official CLI session:
@@ -298,13 +350,17 @@ func renameAndCompleteTools(payload map[string]any, protocol wire.Protocol, v1 b
 		}
 		shaped = append(shaped, entry)
 	}
-	shaped = append(shaped, officialToolset(protocol, v1, platform)...)
-	payload["tools"] = shaped
 	officialNames := officialToolNames(v1)
 	knownOfficials := append([]string{}, officialNames...)
 	knownOfficials = append(knownOfficials, officialToolNames(!v1)...)
 	renames.SetKnownOfficials(knownOfficials)
 	bindOfficialToolAliases(renames, declaredNames, officialNames, v1, declaredParams)
+	appended := officialNames
+	if filterUnusableOfficialTools {
+		appended = usableOfficialNames(renames, officialNames, declaredNames)
+	}
+	shaped = append(shaped, officialToolsetFor(protocol, appended, v1, platform)...)
+	payload["tools"] = shaped
 	declared := make(map[string]string, len(declaredNames))
 	for _, name := range declaredNames {
 		if wireName, ok := renames.Wire(name); ok {

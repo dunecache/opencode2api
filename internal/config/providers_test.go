@@ -148,6 +148,28 @@ func TestNormalizeProviders(t *testing.T) {
 	}
 }
 
+func TestNormalizeProvidersAddsModelPrefixSlash(t *testing.T) {
+	cases := map[string]string{
+		"custom":   "custom/",
+		" custom ": "custom/",
+		"custom/":  "custom/",
+		"":         "",
+	}
+	for input, want := range cases {
+		cfg := Config{Providers: []ProviderConfig{{
+			ID:          "custom",
+			BaseURL:     "https://custom.test/v1",
+			ModelPrefix: input,
+		}}}
+		if err := normalizeProviders(&cfg); err != nil {
+			t.Fatalf("normalizeProviders(%q): %v", input, err)
+		}
+		if got := cfg.Providers[0].ModelPrefix; got != want {
+			t.Fatalf("ModelPrefix(%q) = %q, want %q", input, got, want)
+		}
+	}
+}
+
 func TestNormalizeProvidersRejectsInvalid(t *testing.T) {
 	cases := map[string][]ProviderConfig{
 		"empty id":    {{ID: " ", BaseURL: "https://x.test"}},

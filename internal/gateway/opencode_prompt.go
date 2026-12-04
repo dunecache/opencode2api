@@ -77,13 +77,33 @@ func opencodeEnvironment(model string, environment *config.PromptEnvironmentConf
 }
 
 // opencodeSystemPrompt assembles the full CLI system prompt for model and the
-// upstream generation's tool naming.
-func opencodeSystemPrompt(model string, v1 bool, environment *config.PromptEnvironmentConfig) string {
+// upstream generation's tool naming. Tool instructions for tools the client
+// cannot run are removed so the model does not call unavailable tools.
+func opencodeSystemPrompt(model string, v1 bool, environment *config.PromptEnvironmentConfig, declared []string) string {
 	base := opencodePromptV2
 	if v1 {
 		base = opencodePromptV1
 	}
+	if !declaresEquivalent(declared, "webfetch") {
+		base = strings.Replace(base, ", first use the webfetch tool to gather information to answer the question from opencode docs at https://opencode.ai", "", 1)
+		base = strings.Replace(base, ", first use the WebFetch tool to gather information to answer the question from opencode docs at https://opencode.ai", "", 1)
+	}
+	if !declaresEquivalent(declared, "subagent") {
+		base = strings.Replace(base, "- When doing file search, prefer to use the subagent tool in order to reduce context usage.\n", "", 1)
+		base = strings.Replace(base, "- When doing file search, prefer to use the Task tool in order to reduce context usage.\n", "", 1)
+	}
 	return base + opencodeEnvironment(model, environment) + "\n" + opencodeSkills
+}
+
+func declaresEquivalent(declared []string, official string) bool {
+	for _, candidate := range OfficialToolCandidates(official) {
+		for _, name := range declared {
+			if strings.EqualFold(name, candidate) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // injectOfficialPrompt prepends the official CLI system prompt to a shaped
@@ -96,7 +116,7 @@ func injectOfficialPrompt(payload map[string]any, protocol wire.Protocol, v1 boo
 		return false
 	}
 	model, _ := payload["model"].(string)
-	prompt := opencodeSystemPrompt(model, v1, environment)
+	prompt := opencodeSystemPrompt(model, v1, environment, declaredClientToolNames(payload, protocol))
 	switch protocol {
 	case wire.Chat:
 		return injectChatPrompt(payload, prompt)

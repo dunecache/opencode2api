@@ -101,9 +101,27 @@ func providerViews(cfg config.Config) []ProviderView {
 	return views
 }
 
-func providersResponse(cfg config.Config) map[string]any {
+func mergeDiscoveredModels(views []ProviderView, discovered map[string][]string) {
+	for index := range views {
+		listed := map[string]bool{}
+		for _, model := range views[index].Models {
+			listed[model] = true
+		}
+		for _, model := range discovered[views[index].ID] {
+			if listed[model] || strings.TrimSpace(model) == "" {
+				continue
+			}
+			listed[model] = true
+			views[index].Models = append(views[index].Models, model)
+		}
+	}
+}
+
+func providersResponse(cfg config.Config, discovered map[string][]string) map[string]any {
+	views := providerViews(cfg)
+	mergeDiscoveredModels(views, discovered)
 	return map[string]any{
-		"providers": providerViews(cfg),
+		"providers": views,
 		"legacy": LegacyProvidersView{
 			Anonymous: cfg.Anonymous,
 			ZenKeys:   len(cfg.ZenKeys),
@@ -158,7 +176,7 @@ func deleteProvider(cfg *config.Config, id string) error {
 // OpenCode summary, with every provider key masked.
 func (a *Server) handleListProviders(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	httpx.WriteJSON(w, http.StatusOK, providersResponse(a.manager.Config()))
+	httpx.WriteJSON(w, http.StatusOK, providersResponse(a.manager.Config(), a.manager.ProviderDiscoveredModels()))
 }
 
 // handlePutProviders replaces the configured provider list, resolving unchanged
@@ -188,7 +206,7 @@ func (a *Server) handlePutProviders(w http.ResponseWriter, r *http.Request) {
 	}
 	a.logger.Info("providers updated", "component", "config", "event", "providers_updated", "count", count)
 	w.Header().Set("Cache-Control", "no-store")
-	httpx.WriteJSON(w, http.StatusOK, providersResponse(a.manager.Config()))
+	httpx.WriteJSON(w, http.StatusOK, providersResponse(a.manager.Config(), a.manager.ProviderDiscoveredModels()))
 }
 
 // handleDeleteProvider removes a custom provider or a built-in override.

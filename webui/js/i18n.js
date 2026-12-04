@@ -767,7 +767,7 @@ const DICTIONARY = {
       "providers.hint.keysPlaceholder": "One key per line",
       "providers.hint.models": "One model per line; leave empty to let discovery populate the list.",
       "providers.hint.modelsPlaceholder": "One model per line",
-      "providers.hint.modelPrefix": "Clients call prefix+model; the prefix is stripped before the upstream request.",
+      "providers.hint.modelPrefix": "Clients call prefix/model; the prefix is stripped before the upstream request.",
       "providers.hint.headers": "Names are required and must not contain colons or line breaks.",
       "providers.error.idRequired": "Provider ID is required.",
       "providers.error.notLoaded": "Refresh the provider list before adding one.",
@@ -1429,7 +1429,7 @@ const DICTIONARY = {
       "providers.hint.keysPlaceholder": "Mỗi dòng một khóa",
       "providers.hint.models": "Mỗi dòng một mô hình; để trống để khám phá tự điền.",
       "providers.hint.modelsPlaceholder": "Mỗi dòng một mô hình",
-      "providers.hint.modelPrefix": "Client gọi “tiền tố+mô hình”; tiền tố được loại bỏ trước khi chuyển tiếp.",
+      "providers.hint.modelPrefix": "Client gọi “tiền tố/mô hình”; tiền tố được loại bỏ trước khi chuyển tiếp.",
       "providers.hint.headers":
         "Tên là bắt buộc và không được chứa dấu hai chấm hay xuống dòng.",
       "providers.error.idRequired": "Cần nhập ID nhà cung cấp.",

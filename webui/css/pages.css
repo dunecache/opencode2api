@@ -492,6 +492,14 @@
   gap: 2px;
 }
 
+.providers-model-list {
+  display: block;
+  max-width: 36ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .providers-hint {
   font-size: var(--fs-xs);
   color: var(--text-3);

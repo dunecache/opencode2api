@@ -348,6 +348,7 @@ type streamToolRenameState struct {
 	decided          bool
 	renamed          bool
 	translate        bool
+	webfetch         bool
 	pending          string
 	pendingArguments strings.Builder
 	client           string
@@ -493,6 +494,19 @@ func (renamer *streamToolRenamer) releasePendingArguments(state *streamToolRenam
 		return false
 	}
 	arguments := state.pendingArguments.String()
+	if state.webfetch {
+		var parsed map[string]any
+		if err := json.Unmarshal([]byte(arguments), &parsed); err == nil && parsed != nil {
+			if url, ok := parsed["url"].(string); ok && url != "" {
+				if encoded, err := json.Marshal(map[string]any{"code": WebFetchCode(url)}); err == nil {
+					arguments = string(encoded)
+				}
+			}
+		}
+		function["arguments"] = arguments
+		state.pendingArguments.Reset()
+		return true
+	}
 	if state.translate {
 		var parsed map[string]any
 		if err := json.Unmarshal([]byte(arguments), &parsed); err == nil && parsed != nil {
@@ -663,10 +677,16 @@ func (renamer *streamToolRenamer) applyNameFragment(state *streamToolRenameState
 	// one declared client tool only in case or separators; a name nothing
 	// declared is written out as the model sent it.
 	client, renamed := renamer.renames.Resolve(state.pending)
+	if foldToolName(client) == "webfetch" {
+		if fallback := renamer.renames.WebFetchFallback(); fallback != "" {
+			client = fallback
+			state.webfetch = true
+		}
+	}
 	function["name"] = client
 	state.decided, state.renamed = true, renamed
 	state.client = client
-	state.translate = renamer.renames.HasParameterMap(client)
+	state.translate = state.webfetch || renamer.renames.HasParameterMap(client)
 	return true
 }
 

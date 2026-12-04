@@ -151,6 +151,9 @@ func (p *ProviderConfig) Normalize() error {
 		p.Transforms = transforms
 	}
 	p.ModelPrefix = strings.TrimSpace(p.ModelPrefix)
+	if p.ModelPrefix != "" && !strings.HasSuffix(p.ModelPrefix, "/") {
+		p.ModelPrefix += "/"
+	}
 	trimList(&p.Models)
 	if p.Discovery != nil {
 		p.Discovery.Mode = strings.ToLower(strings.TrimSpace(p.Discovery.Mode))

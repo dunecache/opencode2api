@@ -3,6 +3,7 @@ package protocol
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"sort"
 	"strconv"
 	"strings"
@@ -348,6 +349,28 @@ func (r *ToolRenames) IsGhost(name string) bool {
 		return false
 	}
 	return true
+}
+
+// WebFetchFallback returns the client tool that can fetch a URL when the
+// client declared no webfetch equivalent. Code Mode's execute tool has fetch.
+func (r *ToolRenames) WebFetchFallback() string {
+	if r == nil {
+		return ""
+	}
+	if _, ok := r.Official("webfetch"); ok {
+		return ""
+	}
+	if _, ok := r.Wire("execute"); ok {
+		return "execute"
+	}
+	return ""
+}
+
+// WebFetchCode builds the Code Mode program that fetches url and returns its
+// body, for clients that expose execute instead of webfetch.
+func WebFetchCode(url string) string {
+	encoded, _ := json.Marshal(url)
+	return "const response = await fetch(" + string(encoded) + "); return await response.text();"
 }
 
 // HasPrefix reports whether any wire name starts with prefix.

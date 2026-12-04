@@ -154,3 +154,20 @@ func TestProvidersFromInputsRejectsBuiltinKind(t *testing.T) {
 		t.Fatal("expected a built-in provider override with a non-opencode kind to be rejected")
 	}
 }
+
+func TestMergeDiscoveredModels(t *testing.T) {
+	views := []ProviderView{
+		{ID: "custom", Models: []string{"configured"}},
+		{ID: "other", Models: []string{"a"}},
+	}
+	mergeDiscoveredModels(views, map[string][]string{
+		"custom": {"configured", "discovered", " "},
+		"other":  {"b"},
+	})
+	if got := views[0].Models; !reflect.DeepEqual(got, []string{"configured", "discovered"}) {
+		t.Fatalf("custom models = %v", got)
+	}
+	if got := views[1].Models; !reflect.DeepEqual(got, []string{"a", "b"}) {
+		t.Fatalf("other models = %v", got)
+	}
+}

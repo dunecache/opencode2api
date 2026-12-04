@@ -611,6 +611,23 @@ func (m *RuntimeController) Resources() ResourceSnapshot {
 	return result
 }
 
+// ProviderDiscoveredModels returns a copy of the models discovered from
+// generic providers, keyed by provider ID.
+func (m *RuntimeController) ProviderDiscoveredModels() map[string][]string {
+	runtime := m.current.Load()
+	if runtime == nil || runtime.gateway == nil {
+		return nil
+	}
+	gateway := runtime.gateway
+	gateway.providerMu.RLock()
+	defer gateway.providerMu.RUnlock()
+	result := make(map[string][]string, len(gateway.providerDiscovered))
+	for id, models := range gateway.providerDiscovered {
+		result[id] = append([]string{}, models...)
+	}
+	return result
+}
+
 // DebugModels returns a routing diagnostic for every catalog model, with no
 // requested protocol, plus the catalog's metadata snapshot.
 func (m *RuntimeController) DebugModels() ([]modelcatalog.RouteDiagnostic, modelcatalog.MetadataSnapshot) {

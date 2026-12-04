@@ -536,9 +536,10 @@ func RenameResponseTool(body []byte, protocol Protocol, renames *ToolRenames) []
 	if err := json.Unmarshal(body, &payload); err != nil {
 		return body
 	}
+	rewritten := rewriteWebFetchCalls(payload, protocol, renames)
 	translated := translateResponseArguments(payload, protocol, renames)
 	renamed := renameToolInMap(payload, protocol, renames)
-	if !translated && !renamed {
+	if !rewritten && !translated && !renamed {
 		return body
 	}
 	encoded, err := json.Marshal(payload)
@@ -621,6 +622,98 @@ func renameToolInMap(payload map[string]any, protocol Protocol, renames *ToolRen
 			block, _ := rawBlock.(map[string]any)
 			if jsonutil.StringAt(block, "type") == "tool_use" && rename(block) {
 				changed = true
+			}
+		}
+	}
+	return changed
+}
+
+func rewriteWebFetchCalls(payload map[string]any, protocol Protocol, renames *ToolRenames) bool {
+	if renames == nil || payload == nil {
+		return false
+	}
+	fallback := renames.WebFetchFallback()
+	if fallback == "" {
+		return false
+	}
+	changed := false
+	rewriteString := func(container map[string]any) {
+		if foldToolName(jsonutil.StringAt(container, "name")) != "webfetch" {
+			return
+		}
+		raw, ok := container["arguments"].(string)
+		if !ok {
+			return
+		}
+		var arguments map[string]any
+		if err := json.Unmarshal([]byte(raw), &arguments); err != nil || arguments == nil {
+			return
+		}
+		url, ok := arguments["url"].(string)
+		if !ok || url == "" {
+			return
+		}
+		encoded, err := json.Marshal(map[string]any{"code": WebFetchCode(url)})
+		if err != nil {
+			return
+		}
+		container["name"] = fallback
+		container["arguments"] = string(encoded)
+		changed = true
+	}
+	rewriteObject := func(container map[string]any) {
+		if foldToolName(jsonutil.StringAt(container, "name")) != "webfetch" {
+			return
+		}
+		arguments, ok := container["input"].(map[string]any)
+		if !ok {
+			return
+		}
+		url, ok := arguments["url"].(string)
+		if !ok || url == "" {
+			return
+		}
+		container["name"] = fallback
+		container["input"] = map[string]any{"code": WebFetchCode(url)}
+		changed = true
+	}
+	switch protocol {
+	case Chat:
+		for _, rawChoice := range jsonutil.SliceAt(payload, "choices") {
+			choice, _ := rawChoice.(map[string]any)
+			for _, key := range []string{"message", "delta"} {
+				container := jsonutil.MapAt(choice, key)
+				for _, rawCall := range jsonutil.SliceAt(container, "tool_calls") {
+					call, _ := rawCall.(map[string]any)
+					if function, ok := call["function"].(map[string]any); ok {
+						rewriteString(function)
+					}
+				}
+			}
+		}
+	case Responses:
+		items := []any{}
+		if item, ok := payload["item"].(map[string]any); ok {
+			items = append(items, item)
+		}
+		items = append(items, jsonutil.SliceAt(payload, "output")...)
+		if response, ok := payload["response"].(map[string]any); ok {
+			items = append(items, jsonutil.SliceAt(response, "output")...)
+		}
+		for _, rawItem := range items {
+			if item, ok := rawItem.(map[string]any); ok {
+				rewriteString(item)
+			}
+		}
+	case Anthropic:
+		blocks := []any{}
+		if block, ok := payload["content_block"].(map[string]any); ok {
+			blocks = append(blocks, block)
+		}
+		blocks = append(blocks, jsonutil.SliceAt(payload, "content")...)
+		for _, rawBlock := range blocks {
+			if block, ok := rawBlock.(map[string]any); ok {
+				rewriteObject(block)
 			}
 		}
 	}
