@@ -50,23 +50,38 @@ func (g *Gateway) providerModelSet() map[string]models.ProviderModel {
 	if g.providers == nil {
 		return result
 	}
+	g.providerMu.RLock()
+	defer g.providerMu.RUnlock()
 	for _, item := range g.providers.All() {
 		if item.Kind != config.ProviderKindOpenAICompatible {
 			continue
 		}
 		protocol := providerProtocol(item.APIStyle)
-		for _, model := range item.Models {
+		candidates := make([]string, 0, len(item.Models)+len(g.providerDiscovered[item.ID]))
+		candidates = append(candidates, item.Models...)
+		if providerDiscoveryEnabled(item) {
+			candidates = append(candidates, g.providerDiscovered[item.ID]...)
+		}
+		for _, model := range candidates {
 			model = strings.TrimSpace(model)
 			if model == "" {
 				continue
 			}
-			if _, exists := result[model]; exists {
+			exposed := item.ModelPrefix + model
+			if _, exists := result[exposed]; exists {
 				continue
 			}
-			result[model] = models.ProviderModel{ProviderID: item.ID, Protocol: protocol}
+			result[exposed] = models.ProviderModel{ProviderID: item.ID, Protocol: protocol}
 		}
 	}
 	return result
+}
+
+func providerUpstreamModel(item config.ProviderConfig, model string) string {
+	if prefix := item.ModelPrefix; prefix != "" && strings.HasPrefix(model, prefix) {
+		return strings.TrimPrefix(model, prefix)
+	}
+	return model
 }
 
 // providerProtocol maps a provider API style to the wire protocol the gateway

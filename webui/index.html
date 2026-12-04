@@ -53,6 +53,7 @@
           </div>
           <div class="nav-group">
             <div class="nav-group-title" data-i18n="nav.group.models">模型</div>
+            <button class="nav-item" data-page="providers" data-i18n="nav.providers">提供商</button>
             <button class="nav-item" data-page="model-quotas" data-i18n="nav.model-quotas">
               模型与额度
             </button>
@@ -1215,6 +1216,34 @@
                 <button class="btn btn-sm btn-primary" data-i18n="config.save">验证、保存并应用</button>
               </div>
             </form>
+          </section>
+
+          <section id="page-providers" class="page hidden">
+            <section class="section">
+              <div class="section-head">
+                <div>
+                  <h2 class="section-title" data-i18n="page.providers.title">提供商</h2>
+                  <p class="section-caption" data-i18n="page.providers.sub">管理内置与自定义上游提供商；密钥只显示掩码。</p>
+                </div>
+                <button id="providers-add" type="button" class="btn btn-sm btn-primary" data-i18n="providers.add">添加提供商</button>
+              </div>
+              <p class="section-caption" data-i18n="providers.legacyHint">内置 OpenCode 提供商的地址和密钥来自配置中心的 Zen/Go 密钥与上游设置；覆盖后该通道改由自定义配置驱动，可随时恢复为旧配置。</p>
+              <div class="table-wrap">
+                <table class="table providers-table">
+                  <thead><tr>
+                    <th data-i18n="providers.col.provider">提供商</th>
+                    <th data-i18n="providers.col.kind">类型</th>
+                    <th data-i18n="providers.col.style">接口风格</th>
+                    <th data-i18n="providers.col.baseUrl">Base URL</th>
+                    <th data-i18n="providers.col.keys">密钥</th>
+                    <th data-i18n="providers.col.models">模型</th>
+                    <th data-i18n="providers.col.discovery">模型发现</th>
+                    <th data-i18n="providers.col.actions">操作</th>
+                  </tr></thead>
+                  <tbody id="providers-rows"></tbody>
+                </table>
+              </div>
+            </section>
           </section>
 
           <section id="page-account" class="page hidden">

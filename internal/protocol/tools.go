@@ -3,6 +3,7 @@ package protocol
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"sort"
 	"strconv"
 	"strings"
 )
@@ -40,16 +41,23 @@ type ToolRenames struct {
 	// name is never guessed between.
 	byCase  map[string]string
 	byShape map[string]string
+
+	knownOfficial  map[string]bool
+	declaredParams map[string]map[string]bool
+	clientMaps     map[string][]map[string]string
 }
 
 // NewToolRenames returns an empty rename set.
 func NewToolRenames() *ToolRenames {
 	return &ToolRenames{
-		toWire:   map[string]string{},
-		toClient: map[string]string{},
-		official: map[string]string{},
-		byCase:   map[string]string{},
-		byShape:  map[string]string{},
+		toWire:         map[string]string{},
+		toClient:       map[string]string{},
+		official:       map[string]string{},
+		byCase:         map[string]string{},
+		byShape:        map[string]string{},
+		knownOfficial:  map[string]bool{},
+		declaredParams: map[string]map[string]bool{},
+		clientMaps:     map[string][]map[string]string{},
 	}
 }
 
@@ -172,6 +180,176 @@ func foldToolName(name string) string {
 	return builder.String()
 }
 
+func (r *ToolRenames) SetKnownOfficials(names []string) {
+	if r == nil {
+		return
+	}
+	if r.knownOfficial == nil {
+		r.knownOfficial = map[string]bool{}
+	}
+	for _, name := range names {
+		r.knownOfficial[foldToolName(name)] = true
+	}
+}
+
+func toolProperties(schema any) map[string]any {
+	object, ok := schema.(map[string]any)
+	if !ok || object == nil {
+		return nil
+	}
+	value, ok := object["properties"]
+	if !ok {
+		return nil
+	}
+	properties, ok := value.(map[string]any)
+	if !ok || properties == nil {
+		return nil
+	}
+	return properties
+}
+
+func sameRenameMap(left, right map[string]string) bool {
+	if len(left) != len(right) {
+		return false
+	}
+	for source, target := range left {
+		if other, ok := right[source]; !ok || other != target {
+			return false
+		}
+	}
+	return true
+}
+
+func (r *ToolRenames) SetToolParameters(client string, clientParameters, officialParameters any) {
+	if r == nil {
+		return
+	}
+	clientProps := toolProperties(clientParameters)
+	officialProps := toolProperties(officialParameters)
+	if clientProps == nil || officialProps == nil {
+		return
+	}
+	if r.declaredParams == nil {
+		r.declaredParams = map[string]map[string]bool{}
+	}
+	if r.clientMaps == nil {
+		r.clientMaps = map[string][]map[string]string{}
+	}
+	declared := make(map[string]bool, len(clientProps))
+	clientNames := make([]string, 0, len(clientProps))
+	for name := range clientProps {
+		declared[name] = true
+		clientNames = append(clientNames, name)
+	}
+	sort.Strings(clientNames)
+	byFold := map[string]string{}
+	for _, name := range clientNames {
+		key := foldToolName(name)
+		if key != "" {
+			if _, exists := byFold[key]; !exists {
+				byFold[key] = name
+			}
+		}
+	}
+	officialNames := make([]string, 0, len(officialProps))
+	for name := range officialProps {
+		officialNames = append(officialNames, name)
+	}
+	sort.Strings(officialNames)
+	renames := map[string]string{}
+	for _, officialName := range officialNames {
+		if declared[officialName] {
+			continue
+		}
+		target := byFold[foldToolName(officialName)]
+		if target == "" {
+			if officialName == "filePath" && declared["path"] {
+				target = "path"
+			} else if officialName == "path" && declared["filePath"] {
+				target = "filePath"
+			}
+		}
+		if target != "" {
+			renames[officialName] = target
+		}
+	}
+	r.declaredParams[client] = declared
+	if len(renames) == 0 {
+		return
+	}
+	for _, existing := range r.clientMaps[client] {
+		if sameRenameMap(existing, renames) {
+			return
+		}
+	}
+	r.clientMaps[client] = append(r.clientMaps[client], renames)
+}
+
+func (r *ToolRenames) HasParameterMap(client string) bool {
+	if r == nil || r.clientMaps == nil {
+		return false
+	}
+	return len(r.clientMaps[client]) > 0
+}
+
+func (r *ToolRenames) TranslateArguments(client string, arguments map[string]any) bool {
+	if r == nil || arguments == nil {
+		return false
+	}
+	declared := r.declaredParams[client]
+	maps := r.clientMaps[client]
+	if len(declared) == 0 || len(maps) == 0 {
+		return false
+	}
+	sources := make([]string, 0, len(arguments))
+	for source := range arguments {
+		if _, ok := declared[source]; !ok {
+			sources = append(sources, source)
+		}
+	}
+	sort.Strings(sources)
+	changed := false
+	for _, source := range sources {
+		value, present := arguments[source]
+		if !present {
+			continue
+		}
+		for _, renames := range maps {
+			target, ok := renames[source]
+			if !ok || !declared[target] {
+				continue
+			}
+			if _, present := arguments[target]; present {
+				continue
+			}
+			arguments[target] = value
+			delete(arguments, source)
+			changed = true
+			break
+		}
+	}
+	return changed
+}
+
+func (r *ToolRenames) IsGhost(name string) bool {
+	if r == nil || !r.knownOfficial[foldToolName(name)] {
+		return false
+	}
+	if _, ok := r.toWire[name]; ok {
+		return false
+	}
+	if _, ok := r.toClient[name]; ok {
+		return false
+	}
+	if _, ok := r.official[name]; ok {
+		return false
+	}
+	if resolved, changed := r.Resolve(name); changed && resolved != name {
+		return false
+	}
+	return true
+}
+
 // HasPrefix reports whether any wire name starts with prefix.
 func (r *ToolRenames) HasPrefix(prefix string) bool {
 	if r == nil || prefix == "" {
@@ -207,8 +385,10 @@ func (r *ToolRenames) HasLongerPrefix(prefix string) bool {
 // configuration reload mid-stream), and a name that
 // differs from exactly one declared client tool only in case, or else only in
 // case and separators (todowrite → todo_write), is folded onto that tool. A
-// name two tools fold to is never guessed between. It reports whether the
-// result differs from the name given.
+// name two tools fold to is never guessed between. As a last resort, a
+// cross-generation spelling (bash/shell or task/subagent/agent) resolves to a
+// declared client tool or a bound official name, never to a guess. It reports
+// whether the result differs from the name given.
 func (r *ToolRenames) Resolve(wire string) (string, bool) {
 	if r == nil || wire == "" {
 		return wire, false
@@ -238,7 +418,37 @@ func (r *ToolRenames) Resolve(wire string) (string, bool) {
 	if match, ok := r.byShape[foldToolName(client)]; ok && match != "" {
 		return match, match != wire
 	}
+	var equivalents []string
+	switch foldToolName(client) {
+	case "bash":
+		equivalents = []string{"shell"}
+	case "shell":
+		equivalents = []string{"bash"}
+	case "task":
+		equivalents = []string{"subagent", "agent"}
+	case "subagent":
+		equivalents = []string{"task", "agent"}
+	case "agent":
+		equivalents = []string{"task", "subagent"}
+	case "question":
+		equivalents = []string{"AskUserQuestion", "askuserquestion"}
+	case "askuserquestion":
+		equivalents = []string{"question"}
+	}
+	for _, equivalent := range equivalents {
+		if r.hasDeclaredOrBound(equivalent) {
+			return equivalent, equivalent != wire
+		}
+	}
 	return client, client != wire
+}
+
+func (r *ToolRenames) hasDeclaredOrBound(name string) bool {
+	if _, ok := r.toWire[name]; ok {
+		return true
+	}
+	_, ok := r.official[name]
+	return ok
 }
 
 // Restore maps a wire name back to the client name. See Resolve for the rules;

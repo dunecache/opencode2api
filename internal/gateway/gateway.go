@@ -99,6 +99,8 @@ type Gateway struct {
 	freeTierBlock time.Duration
 	// refreshMu prevents overlapping catalog refreshes across concurrent or scheduled callers.
 	refreshMu              sync.Mutex
+	providerMu             sync.RWMutex
+	providerDiscovered     map[string][]string
 	resolveGoOAuth         func(context.Context) (*oauth.Connection, error)
 	onGoOAuthUnauthorized  func(context.Context, oauth.Credential)
 	resolveZenOAuth        func(context.Context) (*oauth.Connection, error)
@@ -146,20 +148,21 @@ func New(cfg config.Config, logger *slog.Logger, monitor *telemetry.Metrics, war
 	redactor := config.SecretRedactor()
 	redactor.Replace(cfg)
 	gateway := &Gateway{
-		cfg:            cfg,
-		providers:      provider.New(cfg),
-		rotation:       rotationManager,
-		logger:         logger,
-		redactor:       redactor,
-		transports:     transports,
-		zenNodes:       zenNodes,
-		goNodes:        goNodes,
-		anonymous:      anonymousPool(cfg.Anonymous, transports, cooldown, anonymousBackoffFromConfig(cfg.Models.AnonymousBackoff)),
-		warp:           warpPool,
-		catalog:        catalog,
-		monitor:        monitor,
-		attemptTimeout: attemptDeadline(cfg),
-		freeTierBlock:  time.Duration(cfg.Performance.FreeTierBlockSeconds) * time.Second,
+		cfg:                cfg,
+		providers:          provider.New(cfg),
+		rotation:           rotationManager,
+		logger:             logger,
+		redactor:           redactor,
+		transports:         transports,
+		zenNodes:           zenNodes,
+		goNodes:            goNodes,
+		anonymous:          anonymousPool(cfg.Anonymous, transports, cooldown, anonymousBackoffFromConfig(cfg.Models.AnonymousBackoff)),
+		warp:               warpPool,
+		catalog:            catalog,
+		monitor:            monitor,
+		attemptTimeout:     attemptDeadline(cfg),
+		freeTierBlock:      time.Duration(cfg.Performance.FreeTierBlockSeconds) * time.Second,
+		providerDiscovered: map[string][]string{},
 	}
 	gateway.restoreOAuthCatalog()
 	gateway.catalog.ReplaceProviderModels(gateway.providerModelSet())
@@ -743,6 +746,7 @@ func (g *Gateway) prepareRouteBodies(from wire.Protocol, route models.Route, inp
 		if err != nil {
 			return nil, fmt.Errorf("prepare %s upstream request: %w", route.ProviderID, err)
 		}
+		upstreamPayload["model"] = providerUpstreamModel(item, route.ID)
 		encoded, err := jsonutil.Marshal(upstreamPayload)
 		if err != nil {
 			return nil, errors.New("request contains unsupported JSON values")

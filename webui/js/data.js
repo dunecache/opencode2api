@@ -15,6 +15,10 @@ export async function loadConfig() {
   store.set("config", await api("/api/config"));
 }
 
+export async function loadProviders() {
+  store.set("providers", await api("/api/providers"));
+}
+
 export async function loadDebugModels() {
   try {
     const data = await api("/api/debug/models");

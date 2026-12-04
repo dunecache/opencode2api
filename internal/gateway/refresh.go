@@ -174,7 +174,7 @@ func (g *Gateway) RefreshCatalog(ctx context.Context) {
 	var capabilities modelcatalog.Capabilities
 	var capabilitiesErr error
 	var wg sync.WaitGroup
-	wg.Add(3)
+	wg.Add(4)
 	go func() {
 		defer wg.Done()
 		if g.cfg.ZenOAuth == nil {
@@ -193,10 +193,15 @@ func (g *Gateway) RefreshCatalog(ctx context.Context) {
 		defer cancel()
 		capabilities, capabilitiesErr = g.refreshProtocolCapabilities(capabilityCtx)
 	}()
+	go func() {
+		defer wg.Done()
+		g.refreshProviderModels(ctx)
+	}()
 	wg.Wait()
 	if ctx.Err() != nil {
 		return
 	}
+	g.catalog.ReplaceProviderModels(g.providerModelSet())
 	if capabilitiesErr != nil {
 		g.logger.Warn("OpenCode capability catalog refresh failed", "component", "models", "event", "capability_refresh_failed", "error", capabilitiesErr)
 	}

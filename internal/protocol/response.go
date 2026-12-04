@@ -536,7 +536,9 @@ func RenameResponseTool(body []byte, protocol Protocol, renames *ToolRenames) []
 	if err := json.Unmarshal(body, &payload); err != nil {
 		return body
 	}
-	if !renameToolInMap(payload, protocol, renames) {
+	translated := translateResponseArguments(payload, protocol, renames)
+	renamed := renameToolInMap(payload, protocol, renames)
+	if !translated && !renamed {
 		return body
 	}
 	encoded, err := json.Marshal(payload)
@@ -623,4 +625,103 @@ func renameToolInMap(payload map[string]any, protocol Protocol, renames *ToolRen
 		}
 	}
 	return changed
+}
+
+func translateResponseArguments(payload map[string]any, protocol Protocol, renames *ToolRenames) bool {
+	if renames == nil || payload == nil {
+		return false
+	}
+	changed := false
+	switch protocol {
+	case Chat:
+		for _, rawChoice := range jsonutil.SliceAt(payload, "choices") {
+			choice, _ := rawChoice.(map[string]any)
+			if choice == nil {
+				continue
+			}
+			for _, key := range []string{"message", "delta"} {
+				container := jsonutil.MapAt(choice, key)
+				if container == nil {
+					continue
+				}
+				for _, rawCall := range jsonutil.SliceAt(container, "tool_calls") {
+					call, _ := rawCall.(map[string]any)
+					function := jsonutil.MapAt(call, "function")
+					client, _ := renames.Resolve(jsonutil.StringAt(function, "name"))
+					if translateArgumentString(function, "arguments", client, renames) {
+						changed = true
+					}
+				}
+				if function, ok := container["function_call"].(map[string]any); ok {
+					client, _ := renames.Resolve(jsonutil.StringAt(function, "name"))
+					if translateArgumentString(function, "arguments", client, renames) {
+						changed = true
+					}
+				}
+			}
+		}
+	case Responses:
+		items := []any{}
+		if item, ok := payload["item"].(map[string]any); ok {
+			items = append(items, item)
+		}
+		items = append(items, jsonutil.SliceAt(payload, "output")...)
+		if response, ok := payload["response"].(map[string]any); ok {
+			items = append(items, jsonutil.SliceAt(response, "output")...)
+		}
+		for _, rawItem := range items {
+			item, _ := rawItem.(map[string]any)
+			itemType := jsonutil.StringAt(item, "type")
+			if itemType == "function_call" || itemType == "custom_tool_call" {
+				client, _ := renames.Resolve(jsonutil.StringAt(item, "name"))
+				if translateArgumentString(item, "arguments", client, renames) {
+					changed = true
+				}
+			}
+		}
+	case Anthropic:
+		blocks := []any{}
+		if block, ok := payload["content_block"].(map[string]any); ok {
+			blocks = append(blocks, block)
+		}
+		blocks = append(blocks, jsonutil.SliceAt(payload, "content")...)
+		for _, rawBlock := range blocks {
+			block, _ := rawBlock.(map[string]any)
+			if jsonutil.StringAt(block, "type") == "tool_use" {
+				client, _ := renames.Resolve(jsonutil.StringAt(block, "name"))
+				if translateArgumentObject(block, "input", client, renames) {
+					changed = true
+				}
+			}
+		}
+	}
+	return changed
+}
+
+func translateArgumentString(container map[string]any, key, client string, renames *ToolRenames) bool {
+	raw, ok := container[key].(string)
+	if !ok {
+		return false
+	}
+	var arguments map[string]any
+	if err := json.Unmarshal([]byte(raw), &arguments); err != nil || arguments == nil {
+		return false
+	}
+	if !renames.TranslateArguments(client, arguments) {
+		return false
+	}
+	encoded, err := json.Marshal(arguments)
+	if err != nil {
+		return false
+	}
+	container[key] = string(encoded)
+	return true
+}
+
+func translateArgumentObject(container map[string]any, key, client string, renames *ToolRenames) bool {
+	arguments, ok := container[key].(map[string]any)
+	if !ok {
+		return false
+	}
+	return renames.TranslateArguments(client, arguments)
 }

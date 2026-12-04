@@ -90,31 +90,31 @@ func officialToolNames(v1 bool) []string {
 func OfficialToolCandidates(officialName string) []string {
 	switch strings.ToLower(officialName) {
 	case "bash", "shell":
-		return []string{"Bash"}
+		return []string{"Bash", "shell", "bash"}
 	case "edit":
-		return []string{"Edit"}
+		return []string{"Edit", "edit"}
 	case "glob":
-		return []string{"Glob"}
+		return []string{"Glob", "glob"}
 	case "grep":
-		return []string{"Grep"}
+		return []string{"Grep", "grep"}
 	case "question":
-		return []string{"AskUserQuestion"}
+		return []string{"AskUserQuestion", "question"}
 	case "read":
-		return []string{"Read"}
+		return []string{"Read", "read"}
 	case "skill":
-		return []string{"Skill"}
+		return []string{"Skill", "skill"}
 	case "subagent", "task":
-		return []string{"Agent", "Task", "Subagent"}
+		return []string{"Agent", "Task", "Subagent", "subagent", "task"}
 	case "todowrite":
-		return []string{"TodoWrite"}
+		return []string{"TodoWrite", "todowrite"}
 	case "webfetch":
-		return []string{"WebFetch"}
+		return []string{"WebFetch", "webfetch"}
 	case "websearch":
-		return []string{"WebSearch"}
+		return []string{"WebSearch", "websearch"}
 	case "write":
-		return []string{"Write"}
+		return []string{"Write", "write"}
 	case "patch":
-		return []string{"Patch"}
+		return []string{"Patch", "patch"}
 	default:
 		return nil
 	}
@@ -239,6 +239,7 @@ func renameAndCompleteTools(payload map[string]any, protocol wire.Protocol, v1 b
 		}
 	}
 	declaredNames := make([]string, 0, len(items))
+	declaredParams := make(map[string]any, len(items))
 	for _, item := range items {
 		entry, ok := item.(map[string]any)
 		if !ok {
@@ -246,6 +247,13 @@ func renameAndCompleteTools(payload map[string]any, protocol wire.Protocol, v1 b
 		}
 		if name, ok := renamableToolName(protocol, entry); ok {
 			declaredNames = append(declaredNames, name)
+			parameters := entry["parameters"]
+			if protocol == wire.Chat {
+				if function, ok := entry["function"].(map[string]any); ok {
+					parameters = function["parameters"]
+				}
+			}
+			declaredParams[name] = parameters
 		}
 	}
 	if protocol == wire.Chat || protocol == wire.Responses {
@@ -255,6 +263,7 @@ func renameAndCompleteTools(payload map[string]any, protocol wire.Protocol, v1 b
 				if ok {
 					if name := jsonutil.StringAt(entry, "name"); name != "" {
 						declaredNames = append(declaredNames, name)
+						declaredParams[name] = entry["parameters"]
 					}
 				}
 			}
@@ -292,7 +301,10 @@ func renameAndCompleteTools(payload map[string]any, protocol wire.Protocol, v1 b
 	shaped = append(shaped, officialToolset(protocol, v1, platform)...)
 	payload["tools"] = shaped
 	officialNames := officialToolNames(v1)
-	bindOfficialToolAliases(renames, declaredNames, officialNames)
+	knownOfficials := append([]string{}, officialNames...)
+	knownOfficials = append(knownOfficials, officialToolNames(!v1)...)
+	renames.SetKnownOfficials(knownOfficials)
+	bindOfficialToolAliases(renames, declaredNames, officialNames, v1, declaredParams)
 	declared := make(map[string]string, len(declaredNames))
 	for _, name := range declaredNames {
 		if wireName, ok := renames.Wire(name); ok {
@@ -304,7 +316,7 @@ func renameAndCompleteTools(payload map[string]any, protocol wire.Protocol, v1 b
 	return renames, true
 }
 
-func bindOfficialToolAliases(renames *wire.ToolRenames, declaredNames, officialNames []string) {
+func bindOfficialToolAliases(renames *wire.ToolRenames, declaredNames, officialNames []string, v1 bool, declaredParams map[string]any) {
 	for _, official := range officialNames {
 		candidates := OfficialToolCandidates(official)
 		for _, declared := range declaredNames {
@@ -314,6 +326,10 @@ func bindOfficialToolAliases(renames *wire.ToolRenames, declaredNames, officialN
 			for _, candidate := range candidates {
 				if match, _ := renames.Resolve(candidate); match == declared {
 					renames.BindOfficial(official, declared)
+					if client, ok := renames.Official(official); ok && client == declared {
+						definition, _ := officialToolDefinition(official, v1)
+						renames.SetToolParameters(declared, declaredParams[declared], definition.Parameters)
+					}
 					break
 				}
 			}
