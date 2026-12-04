@@ -212,6 +212,36 @@ func chatSSE(text string) string {
 	return "data: " + string(first) + "\n\ndata: " + string(last) + "\n\ndata: [DONE]\n\n"
 }
 
+func chatToolSSE(name, arguments string) string {
+	start, _ := json.Marshal(map[string]any{
+		"id": "chatcmpl-mock", "object": "chat.completion.chunk", "created": 0, "model": "mock",
+		"choices": []any{map[string]any{
+			"index": 0,
+			"delta": map[string]any{"role": "assistant", "tool_calls": []any{map[string]any{
+				"index": 0, "id": "call_1", "type": "function",
+				"function": map[string]any{"name": name, "arguments": ""},
+			}}},
+			"finish_reason": nil,
+		}},
+	})
+	args, _ := json.Marshal(map[string]any{
+		"id": "chatcmpl-mock", "object": "chat.completion.chunk", "created": 0, "model": "mock",
+		"choices": []any{map[string]any{
+			"index": 0,
+			"delta": map[string]any{"tool_calls": []any{map[string]any{
+				"index": 0, "function": map[string]any{"arguments": arguments},
+			}}},
+			"finish_reason": nil,
+		}},
+	})
+	last, _ := json.Marshal(map[string]any{
+		"id": "chatcmpl-mock", "object": "chat.completion.chunk", "created": 0, "model": "mock",
+		"choices": []any{map[string]any{"index": 0, "delta": map[string]any{}, "finish_reason": "tool_calls"}},
+		"usage":   map[string]any{"prompt_tokens": 3, "completion_tokens": 2, "total_tokens": 5},
+	})
+	return "data: " + string(start) + "\n\ndata: " + string(args) + "\n\ndata: " + string(last) + "\n\ndata: [DONE]\n\n"
+}
+
 func responsesSSE(text string) string {
 	created, _ := json.Marshal(map[string]any{
 		"type": "response.output_text.delta", "item_id": "msg_mock", "output_index": 0,
@@ -245,6 +275,7 @@ type harnessConfig struct {
 	providerModels  []string
 	providerPrefix  string
 	providerHeaders map[string]string
+	providerKeys    []string
 	zenModels       []string
 	goModels        []string
 	reasoning       config.ReasoningConfig
@@ -305,12 +336,16 @@ func newHarness(t *testing.T, opts harnessConfig) *harness {
 		if prefix == "" {
 			prefix = "mock"
 		}
+		keys := opts.providerKeys
+		if len(keys) == 0 {
+			keys = []string{"sk-mock-upstream"}
+		}
 		cfg.Providers = []config.ProviderConfig{{
 			ID:          "mock",
 			Kind:        config.ProviderKindOpenAICompatible,
 			BaseURL:     mock.server.URL + "/v1",
 			APIStyle:    style,
-			Keys:        []string{"sk-mock-upstream"},
+			Keys:        keys,
 			Models:      opts.providerModels,
 			ModelPrefix: prefix,
 			Headers:     opts.providerHeaders,
