@@ -154,10 +154,15 @@ func debugKeyOverrideFrom(ctx context.Context) (DebugKeyOverride, bool) {
 // buffered (up to 1 MiB) so it can be read again. Debug key overrides skip the
 // replay so the Playground sees the selected key's own answer.
 func (g *Gateway) doUpstream(ctx context.Context, route models.Route, bodies map[config.Tier][]byte, ids identity.RequestIDs) (*http.Response, models.Route, error) {
+	var resp *http.Response
+	var effectiveRoute models.Route
+	var attempts int
+	var err error
 	if route.ProviderID != "" {
-		return g.doProviderUpstream(ctx, route, bodies, ids)
+		resp, effectiveRoute, err = g.doProviderUpstream(ctx, route, bodies, ids)
+	} else {
+		resp, effectiveRoute, attempts, err = g.doUpstreamTiers(ctx, route, bodies, ids, 0)
 	}
-	resp, effectiveRoute, attempts, err := g.doUpstreamTiers(ctx, route, bodies, ids, 0)
 	if _, selected := debugKeyOverrideFrom(ctx); selected || !effectiveRoute.Anonymous && g.tierOAuth(effectiveRoute.Tier) != nil {
 		return resp, effectiveRoute, err
 	}
@@ -191,6 +196,10 @@ func (g *Gateway) doUpstream(ctx context.Context, route models.Route, bodies map
 		g.logger.Info("upstream error returned or retried", "component", "upstream", "event", "upstream_error_body", "request_id", ids.Request, "model", route.ID, "status", resp.StatusCode, "snippet", snippet)
 	}
 	if !isStaleReasoningReference(errBody) {
+		retried, retryRoute, ok := g.retryEffortDowngrade(ctx, effectiveRoute, bodies, ids, attempts, errBody)
+		if ok {
+			return retried, retryRoute, nil
+		}
 		return resp, effectiveRoute, nil
 	}
 	stripped, changed := stripStaleReasoningInputs(effectiveRoute, bodies)
@@ -291,6 +300,177 @@ func stripStaleReasoningInputs(route models.Route, bodies map[config.Tier][]byte
 		changed = true
 	}
 	return out, changed
+}
+
+// retryEffortDowngrade repairs an upstream 400 that rejects the reasoning
+// level the request carried: when the error advertises the levels the model
+// does accept, the highest accepted level not above the rejected one is
+// applied and the request is replayed once. ok is false when the error is not
+// an effort rejection, names no usable level, or the replay did not succeed;
+// the caller then keeps the original response. A debug key override skips the
+// replay so the Playground sees the selected key's own answer.
+func (g *Gateway) retryEffortDowngrade(ctx context.Context, route models.Route, bodies map[config.Tier][]byte, ids identity.RequestIDs, attemptOffset int, errBody []byte) (*http.Response, models.Route, bool) {
+	if _, selected := debugKeyOverrideFrom(ctx); selected {
+		return nil, route, false
+	}
+	rejected := ""
+	for tier, body := range bodies {
+		if effort := preparedEffort(route.ProtocolFor(tier), body); effort != "" {
+			rejected = effort
+			break
+		}
+	}
+	if rejected == "" {
+		return nil, route, false
+	}
+	accepted := advertisedEfforts(errBody)
+	if len(accepted) == 0 {
+		return nil, route, false
+	}
+	level := downgradeEffort(rejected, accepted)
+	if level == "" || level == rejected {
+		return nil, route, false
+	}
+	adjusted := withEffort(bodies, route, level)
+	if adjusted == nil {
+		return nil, route, false
+	}
+	g.logger.Info("retrying upstream at an accepted reasoning effort", "component", "upstream", "event", "reasoning_effort_retry", "request_id", ids.Request, "model", route.ID, "tier", route.Tier, "rejected", rejected, "applied", level, "attempt_offset", attemptOffset)
+	var retryResp *http.Response
+	var retryRoute models.Route
+	var retryErr error
+	if route.ProviderID != "" {
+		retryResp, retryRoute, retryErr = g.doProviderUpstream(ctx, route, adjusted, ids)
+	} else {
+		retryResp, retryRoute, _, retryErr = g.doUpstreamTiers(ctx, route, adjusted, ids, attemptOffset)
+	}
+	if retryErr != nil || retryResp == nil || retryResp.StatusCode/100 != 2 {
+		retryStatus := 0
+		if retryResp != nil {
+			retryStatus = retryResp.StatusCode
+			httpx.DrainAndClose(retryResp.Body)
+		}
+		g.logger.Warn("reasoning effort retry failed; returning original error", "component", "upstream", "event", "reasoning_effort_retry_failed", "request_id", ids.Request, "model", route.ID, "tier", route.Tier, "error", retryErr, "retry_status", retryStatus)
+		return nil, route, false
+	}
+	return retryResp, retryRoute, true
+}
+
+// preparedEffort returns the reasoning level a prepared upstream body states,
+// or "" when it carries none.
+func preparedEffort(protocol wire.Protocol, body []byte) string {
+	if len(body) == 0 {
+		return ""
+	}
+	var payload map[string]any
+	if err := json.Unmarshal(body, &payload); err != nil {
+		return ""
+	}
+	effort := wire.ClientEffort(protocol, payload)
+	if effort == "auto" || effort == "none" {
+		return ""
+	}
+	return effort
+}
+
+// advertisedEfforts extracts the canonical effort levels an upstream error
+// body lists as accepted, in either a bracketed list ("Supported values:
+// [max, high]") or a free-text enumeration ("must be one of low, medium or
+// high"). It returns nil when the body names no level.
+func advertisedEfforts(body []byte) []string {
+	text := strings.ToLower(string(body))
+	found := make(map[string]bool)
+	for _, level := range config.ReasoningLevels {
+		if containsWord(text, level) {
+			found[level] = true
+		}
+	}
+	ordered := make([]string, 0, len(found))
+	for _, level := range config.ReasoningLevels {
+		if found[level] {
+			ordered = append(ordered, level)
+		}
+	}
+	return ordered
+}
+
+// containsWord reports whether text contains word delimited by non-word
+// characters, so "max" does not match "maximum" or "max_tokens".
+func containsWord(text, word string) bool {
+	for start := 0; ; {
+		index := strings.Index(text[start:], word)
+		if index < 0 {
+			return false
+		}
+		index += start
+		before := index == 0 || !isWordChar(text[index-1])
+		end := index + len(word)
+		after := end == len(text) || !isWordChar(text[end])
+		if before && after {
+			return true
+		}
+		start = index + len(word)
+	}
+}
+
+func isWordChar(b byte) bool {
+	return b >= 'a' && b <= 'z' || b >= '0' && b <= '9' || b == '_'
+}
+
+// downgradeEffort picks the level to apply after rejected was refused and
+// accepted lists what the model takes: the highest accepted level below
+// rejected, else the lowest accepted level. The rejected level is ignored even
+// when the error text repeats it, since the model just refused it.
+func downgradeEffort(rejected string, accepted []string) string {
+	rank := func(level string) int { return slices.Index(config.ReasoningLevels, level) }
+	ceiling := rank(rejected)
+	best := ""
+	for _, level := range accepted {
+		if rank(level) < 0 || level == rejected {
+			continue
+		}
+		if ceiling >= 0 && rank(level) > ceiling {
+			continue
+		}
+		if best == "" || rank(level) > rank(best) {
+			best = level
+		}
+	}
+	if best != "" {
+		return best
+	}
+	for _, level := range accepted {
+		if rank(level) >= 0 && level != rejected && (best == "" || rank(level) < rank(best)) {
+			best = level
+		}
+	}
+	return best
+}
+
+// withEffort re-encodes every prepared body with level written into its
+// protocol's effort slot. It returns nil when no body could be re-encoded.
+func withEffort(bodies map[config.Tier][]byte, route models.Route, level string) map[config.Tier][]byte {
+	out := make(map[config.Tier][]byte, len(bodies))
+	for tier, body := range bodies {
+		if len(body) == 0 {
+			out[tier] = body
+			continue
+		}
+		var payload map[string]any
+		if err := json.Unmarshal(body, &payload); err != nil {
+			out[tier] = body
+			continue
+		}
+		wire.ClearEffort(route.ProtocolFor(tier), payload)
+		wire.ForcedEffort(route.ProtocolFor(tier), payload, level)
+		encoded, err := jsonutil.Marshal(payload)
+		if err != nil {
+			out[tier] = body
+			continue
+		}
+		out[tier] = encoded
+	}
+	return out
 }
 
 // doUpstreamTiers runs one routing pass and reports the response, the route
