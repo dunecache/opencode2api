@@ -265,7 +265,7 @@ function stopPolling() {
 export default {
   id: "model-quotas",
   title: "模型与额度",
-  sub: "共享套餐额度与免费模型探测状态。",
+  sub: "OpenCode Go 订阅窗口、可用模型与免费模型探测状态。",
   init() {
     oauth.init(load);
     bindTabs($("#page-model-quotas"), (id) => {

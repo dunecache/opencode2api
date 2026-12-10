@@ -144,6 +144,9 @@ func TestP2SystemOneValidation(t *testing.T) {
 	}
 }
 
+// TestP2SystemOneForwardedVerbatim covers the native System One endpoint and
+// the chat-completions route to the same model. Both halves use the identical
+// gateway and mock handler, so they share one harness.
 func TestP2SystemOneForwardedVerbatim(t *testing.T) {
 	h := newHarness(t, harnessConfig{
 		goKeys: []string{"sk-go-mock"},
@@ -156,64 +159,57 @@ func TestP2SystemOneForwardedVerbatim(t *testing.T) {
 		})
 	})
 
-	questions := map[string]any{
-		"arithmetic": map[string]any{"type": "noul", "instructions": "Is 1 + 1 equal to 2?"},
-	}
-	resp := h.post("/v1/systemone", map[string]any{
-		"model":     "sysone-free",
-		"state":     "1 + 1 = 2",
-		"questions": questions,
-	})
-	h.requireStatus(resp, http.StatusOK)
-	answer, _ := resp.JSON["answer"].(map[string]any)
-	if answer["arithmetic"] != true {
-		t.Fatalf("typed answer was not relayed unchanged: %s", resp.Body)
-	}
+	t.Run("systemone endpoint relays state and questions verbatim", func(t *testing.T) {
+		questions := map[string]any{
+			"arithmetic": map[string]any{"type": "noul", "instructions": "Is 1 + 1 equal to 2?"},
+		}
+		resp := h.post("/v1/systemone", map[string]any{
+			"model":     "sysone-free",
+			"state":     "1 + 1 = 2",
+			"questions": questions,
+		})
+		h.requireStatus(resp, http.StatusOK)
+		answer, _ := resp.JSON["answer"].(map[string]any)
+		if answer["arithmetic"] != true {
+			t.Fatalf("typed answer was not relayed unchanged: %s", resp.Body)
+		}
 
-	last := h.mock.last()
-	if last.Path != "/go/v1/systemone" {
-		t.Fatalf("upstream path = %q, want /go/v1/systemone", last.Path)
-	}
-	if got := stringAt(last.Body, "model"); got != "sysone-free" {
-		t.Fatalf("upstream model = %q", got)
-	}
-	if last.Body["state"] != "1 + 1 = 2" {
-		t.Fatalf("upstream state was not relayed verbatim: %v", last.Body["state"])
-	}
-	if _, ok := last.Body["questions"].(map[string]any); !ok {
-		t.Fatalf("upstream questions were not relayed: %v", last.Body["questions"])
-	}
-}
-
-func TestP2SystemOneViaChatEndpoint(t *testing.T) {
-	h := newHarness(t, harnessConfig{
-		goKeys: []string{"sk-go-mock"},
-		prefer: config.TierGo,
-	})
-	installSystemOneModel(h, "sysone-free")
-	h.mock.setHandler(func(w http.ResponseWriter, _ *http.Request, _ map[string]any) {
-		writeJSON(w, http.StatusOK, map[string]any{"answer": map[string]any{"arithmetic": true}})
+		last := h.mock.last()
+		if last.Path != "/go/v1/systemone" {
+			t.Fatalf("upstream path = %q, want /go/v1/systemone", last.Path)
+		}
+		if got := stringAt(last.Body, "model"); got != "sysone-free" {
+			t.Fatalf("upstream model = %q", got)
+		}
+		if last.Body["state"] != "1 + 1 = 2" {
+			t.Fatalf("upstream state was not relayed verbatim: %v", last.Body["state"])
+		}
+		if _, ok := last.Body["questions"].(map[string]any); !ok {
+			t.Fatalf("upstream questions were not relayed: %v", last.Body["questions"])
+		}
 	})
 
-	resp := h.postChat(map[string]any{
-		"model":    "sysone-free",
-		"messages": []any{map[string]any{"role": "user", "content": "hi"}},
-	})
-	h.requireStatus(resp, http.StatusBadRequest)
-	if !strings.Contains(string(resp.Body), "System One") {
-		t.Fatalf("chat endpoint did not explain the System One requirement: %s", resp.Body)
-	}
+	t.Run("chat endpoint explains the System One requirement and relays the payload", func(t *testing.T) {
+		resp := h.postChat(map[string]any{
+			"model":    "sysone-free",
+			"messages": []any{map[string]any{"role": "user", "content": "hi"}},
+		})
+		h.requireStatus(resp, http.StatusBadRequest)
+		if !strings.Contains(string(resp.Body), "System One") {
+			t.Fatalf("chat endpoint did not explain the System One requirement: %s", resp.Body)
+		}
 
-	resp = h.postChat(map[string]any{
-		"model":     "sysone-free",
-		"state":     "1 + 1 = 2",
-		"questions": map[string]any{"arithmetic": map[string]any{"type": "noul"}},
+		resp = h.postChat(map[string]any{
+			"model":     "sysone-free",
+			"state":     "1 + 1 = 2",
+			"questions": map[string]any{"arithmetic": map[string]any{"type": "noul"}},
+		})
+		h.requireStatus(resp, http.StatusOK)
+		answer, _ := resp.JSON["answer"].(map[string]any)
+		if answer["arithmetic"] != true {
+			t.Fatalf("System One answer via chat endpoint = %s", resp.Body)
+		}
 	})
-	h.requireStatus(resp, http.StatusOK)
-	answer, _ := resp.JSON["answer"].(map[string]any)
-	if answer["arithmetic"] != true {
-		t.Fatalf("System One answer via chat endpoint = %s", resp.Body)
-	}
 }
 
 func TestP2QuotaError(t *testing.T) {

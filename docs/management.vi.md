@@ -75,6 +75,7 @@ Các giá trị mặc định quản trị thường dùng:
 | `webui.enabled` | Mặc định tích hợp là tắt; cấu hình mẫu bật. |
 | `webui.listen` | `0.0.0.0:8081`. |
 | `logging.level` | `info`; hỗ trợ `debug`, `info`, `warn`, `error`. |
+| `logging.format` | `auto`; `text` hiển thị một dòng dễ đọc, `json` buộc đầu ra có cấu trúc, `auto` chọn text chỉ khi stdout là terminal. Cần khởi động lại. |
 | `logging.ring_size` | `2000`; phạm vi 100–50.000. |
 | `logging.dump_request_bodies` | `false`; cần thêm mức debug để xuất, tối đa 64 KiB cho mỗi nội dung yêu cầu đã chuẩn bị. |
 | `models.active_probes` | `false`; tính khả dụng mặc định được quan sát từ lưu lượng thực. |

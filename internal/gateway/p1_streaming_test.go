@@ -46,12 +46,12 @@ func TestP1StreamingMatrix(t *testing.T) {
 	}
 
 	for _, style := range styles {
+		h := newHarness(t, harnessConfig{
+			providerStyle:  style.style,
+			providerModels: []string{"reasoner"},
+		})
 		for _, client := range clients {
 			t.Run(style.name+"/"+client.name, func(t *testing.T) {
-				h := newHarness(t, harnessConfig{
-					providerStyle:  style.style,
-					providerModels: []string{"reasoner"},
-				})
 				body := map[string]any{"model": "mock/reasoner", "stream": true}
 				for key, value := range client.body {
 					body[key] = value
@@ -79,14 +79,17 @@ func TestP1StreamingMatrix(t *testing.T) {
 // becomes an Anthropic tool_use block or a Responses function_call item, and is
 // relayed unchanged to a chat client.
 func TestP1StreamingToolCallConversion(t *testing.T) {
+	// All three subtests stream the same chat upstream tool call, so one
+	// harness serves them; only the client protocol differs.
+	h := newHarness(t, harnessConfig{
+		providerStyle:  config.ProviderAPIStyleOpenAI,
+		providerModels: []string{"reasoner"},
+	})
+	h.mock.setHandler(func(w http.ResponseWriter, _ *http.Request, _ map[string]any) {
+		writeSSE(w, chatToolSSE("read", `{"path":"/tmp/x"}`))
+	})
+
 	t.Run("chat upstream to anthropic client", func(t *testing.T) {
-		h := newHarness(t, harnessConfig{
-			providerStyle:  config.ProviderAPIStyleOpenAI,
-			providerModels: []string{"reasoner"},
-		})
-		h.mock.setHandler(func(w http.ResponseWriter, _ *http.Request, _ map[string]any) {
-			writeSSE(w, chatToolSSE("read", `{"path":"/tmp/x"}`))
-		})
 		resp := h.postAnthropic(map[string]any{
 			"model": "mock/reasoner", "stream": true, "max_tokens": 16,
 			"messages": []any{map[string]any{"role": "user", "content": "read /tmp/x"}},
@@ -105,13 +108,6 @@ func TestP1StreamingToolCallConversion(t *testing.T) {
 	})
 
 	t.Run("chat upstream to responses client", func(t *testing.T) {
-		h := newHarness(t, harnessConfig{
-			providerStyle:  config.ProviderAPIStyleOpenAI,
-			providerModels: []string{"reasoner"},
-		})
-		h.mock.setHandler(func(w http.ResponseWriter, _ *http.Request, _ map[string]any) {
-			writeSSE(w, chatToolSSE("read", `{"path":"/tmp/x"}`))
-		})
 		resp := h.postResponses(map[string]any{
 			"model": "mock/reasoner", "stream": true, "input": "read /tmp/x",
 			"tools": []any{map[string]any{
@@ -129,13 +125,6 @@ func TestP1StreamingToolCallConversion(t *testing.T) {
 	})
 
 	t.Run("chat upstream to chat client is relayed", func(t *testing.T) {
-		h := newHarness(t, harnessConfig{
-			providerStyle:  config.ProviderAPIStyleOpenAI,
-			providerModels: []string{"reasoner"},
-		})
-		h.mock.setHandler(func(w http.ResponseWriter, _ *http.Request, _ map[string]any) {
-			writeSSE(w, chatToolSSE("read", `{"path":"/tmp/x"}`))
-		})
 		resp := h.postChat(map[string]any{
 			"model": "mock/reasoner", "stream": true,
 			"messages": []any{map[string]any{"role": "user", "content": "read /tmp/x"}},

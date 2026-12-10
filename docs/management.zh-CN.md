@@ -75,6 +75,7 @@ Key、代理、上游、超时、模型、偏好、reasoning 和日志设置热�
 | `webui.enabled` | 内置默认关闭，示例开启。 |
 | `webui.listen` | `0.0.0.0:8081`。 |
 | `logging.level` | `info`；支持 `debug`、`info`、`warn`、`error`。 |
+| `logging.format` | `auto`；`text` 输出易读的终端行，`json` 强制结构化输出，`auto` 仅在 stdout 为终端时使用文本。重启后生效。 |
 | `logging.ring_size` | `2000`；范围 100–50,000。 |
 | `logging.dump_request_bodies` | `false`；还需 debug 才输出，每个准备好的请求体最多 64 KiB。 |
 | `models.active_probes` | `false`；真实流量提供默认可用性观察。 |

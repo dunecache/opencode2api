@@ -604,6 +604,9 @@ func TestDiscoverErrors(t *testing.T) {
 	}
 }
 
+// TestResponseErrorDirect pins the two fallback branches of responseError that
+// the request-level table in TestRequestErrorMapping does not reach: a 200 with
+// no usable body and an unknown error code.
 func TestResponseErrorDirect(t *testing.T) {
 	tests := []struct {
 		status int
@@ -611,10 +614,6 @@ func TestResponseErrorDirect(t *testing.T) {
 		want   string
 	}{
 		{200, `{}`, "upstream_error"},
-		{401, `{}`, "unauthorized"},
-		{403, `{}`, "access_denied"},
-		{429, `{}`, "rate_limited"},
-		{400, `{"error":"slow_down"}`, "slow_down"},
 		{400, `{"error":"bogus"}`, "upstream_error"},
 	}
 	for _, tt := range tests {

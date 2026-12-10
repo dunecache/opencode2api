@@ -158,20 +158,18 @@ func TestProviderRequestHeaders(t *testing.T) {
 	if got := req.Header.Get("x-request-id"); got != "req-1" {
 		t.Fatalf("x-request-id = %q", got)
 	}
-}
 
-func TestProviderRequestCustomAuthorizationWins(t *testing.T) {
-	item := config.ProviderConfig{
-		BaseURL:  "https://api.example.test/v1",
-		APIStyle: config.ProviderAPIStyleOpenAI,
-		Headers:  map[string]string{"Authorization": "Bearer custom"},
-	}
-	req, err := providerRequest(context.Background(), item, wire.Chat, []byte(`{}`), identity.RequestIDs{}, "sk-test")
+	// A configured Authorization header wins over the provider key on the way
+	// out, which is the only part of providerRequest this case adds over
+	// applyProviderAuth's own table.
+	custom := item
+	custom.Headers = map[string]string{"Authorization": "Bearer custom"}
+	req, err = providerRequest(context.Background(), custom, wire.Chat, []byte(`{}`), identity.RequestIDs{}, "sk-test")
 	if err != nil {
-		t.Fatalf("providerRequest: %v", err)
+		t.Fatalf("providerRequest with custom authorization: %v", err)
 	}
 	if got := req.Header.Get("Authorization"); got != "Bearer custom" {
-		t.Fatalf("Authorization = %q", got)
+		t.Fatalf("Authorization = %q, want the configured header", got)
 	}
 }
 

@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -35,8 +36,22 @@ type mockUpstream struct {
 	handle func(w http.ResponseWriter, r *http.Request, body map[string]any)
 }
 
-func newMockUpstream(t *testing.T) *mockUpstream {
-	t.Helper()
+// sharedUpstream is the one mock upstream every harness in this package talks
+// to. Rebuilding a listener per harness dominated the package's setup cost, so
+// TestMain starts it once and each harness calls reset to start from a clean
+// request log and the default handler.
+var sharedUpstream = startMockUpstream()
+
+func TestMain(m *testing.M) {
+	code := m.Run()
+	sharedUpstream.server.Close()
+	os.Exit(code)
+}
+
+// startMockUpstream serves the replies a test scripts and records every request
+// so a test can assert what the gateway actually sent. It needs no testing.T so
+// TestMain can own the single shared instance for the whole package.
+func startMockUpstream() *mockUpstream {
 	m := &mockUpstream{}
 	m.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		raw, _ := io.ReadAll(r.Body)
@@ -58,7 +73,6 @@ func newMockUpstream(t *testing.T) *mockUpstream {
 		}
 		writeDefaultUpstreamResponse(w, r, body)
 	}))
-	t.Cleanup(m.server.Close)
 	return m
 }
 
@@ -296,7 +310,8 @@ type harness struct {
 
 func newHarness(t *testing.T, opts harnessConfig) *harness {
 	t.Helper()
-	mock := newMockUpstream(t)
+	mock := sharedUpstream
+	mock.reset()
 
 	anonymous := opts.anonymous
 	if !anonymous && len(opts.zenKeys) == 0 && len(opts.goKeys) == 0 {

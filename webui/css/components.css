@@ -3,7 +3,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  height: 36px;
+  height: 34px;
   padding: 0 14px;
   border: 1px solid var(--border-2);
   border-radius: var(--r-md);
@@ -12,15 +12,27 @@
   font-size: var(--fs-base);
   font-weight: 500;
   white-space: nowrap;
+  box-shadow: var(--shadow-1);
+  transition:
+    background-color var(--t-fast) var(--ease),
+    border-color var(--t-fast) var(--ease),
+    color var(--t-fast) var(--ease),
+    transform var(--t-fast) var(--ease);
 }
 
 .btn:hover:not(:disabled) {
   background: var(--bg-subtle);
+  border-color: var(--border-strong);
+}
+
+.btn:active:not(:disabled) {
+  transform: translateY(1px);
 }
 
 .btn:disabled {
   opacity: 0.5;
   cursor: default;
+  box-shadow: none;
 }
 
 .btn-primary {
@@ -48,10 +60,12 @@
   border-color: transparent;
   background: transparent;
   color: var(--text-2);
+  box-shadow: none;
 }
 
 .btn-ghost:hover:not(:disabled) {
   background: var(--bg-subtle);
+  border-color: transparent;
   color: var(--text-1);
 }
 
@@ -69,18 +83,26 @@
 .lang-switch {
   width: auto;
   height: 30px;
-  padding: 0 8px;
-  border-color: transparent;
-  background: transparent;
+  padding: 0 26px 0 10px;
+  border: 1px solid var(--border-1);
+  border-radius: var(--r-full);
+  background-color: var(--surface);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M3 4.5 6 7.5 9 4.5' fill='none' stroke='%238a8a93' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 8px center;
+  background-size: 12px;
   appearance: none;
-  font-size: 16px;
+  font-size: var(--fs-sm);
+  font-weight: 500;
   line-height: 1;
-  text-align: center;
+  text-align: left;
   cursor: pointer;
+  box-shadow: none;
 }
 
 .lang-switch:hover {
-  background: var(--bg-subtle);
+  border-color: var(--border-2);
+  background-color: var(--bg-subtle);
 }
 
 .login-lang {
@@ -111,6 +133,20 @@ textarea {
   border-radius: var(--r-md);
   background: var(--surface);
   outline: none;
+  transition:
+    border-color var(--t-fast) var(--ease),
+    box-shadow var(--t-fast) var(--ease);
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: var(--text-3);
+}
+
+input:hover:not(:focus),
+select:hover:not(:focus),
+textarea:hover:not(:focus) {
+  border-color: var(--border-strong);
 }
 
 input:focus,
@@ -165,10 +201,11 @@ textarea {
 }
 
 .section {
-  padding: var(--sp-5);
+  padding: var(--sp-5) var(--sp-5) var(--sp-6);
   border: 1px solid var(--border-1);
   border-radius: var(--r-lg);
   background: var(--surface);
+  box-shadow: var(--shadow-1);
 }
 
 .section-head {
@@ -182,7 +219,7 @@ textarea {
 .section-title {
   font-size: var(--fs-lg);
   font-weight: 600;
-  letter-spacing: -0.01em;
+  letter-spacing: -0.015em;
 }
 
 .section-caption {
@@ -193,6 +230,9 @@ textarea {
 
 .table-wrap {
   overflow-x: auto;
+  border: 1px solid var(--border-1);
+  border-radius: var(--r-md);
+  background: var(--surface);
 }
 
 .table {
@@ -203,7 +243,7 @@ textarea {
 
 .table th,
 .table td {
-  padding: 8px 10px;
+  padding: 10px 12px;
   text-align: left;
   vertical-align: baseline;
   border-bottom: 1px solid var(--border-1);
@@ -211,18 +251,29 @@ textarea {
 }
 
 .table th {
-  padding-block: 6px;
-  font-size: var(--fs-xs);
-  font-weight: 500;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding-block: 8px;
+  background: var(--surface-2);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
   color: var(--text-3);
+  white-space: nowrap;
 }
 
 .table tr:last-child td {
   border-bottom: 0;
 }
 
+.table tbody tr {
+  transition: background-color var(--t-fast) var(--ease);
+}
+
 .table tbody tr:hover {
-  background: var(--bg-subtle);
+  background: var(--surface-3);
 }
 
 .num {
@@ -242,6 +293,7 @@ textarea {
   height: 7px;
   border-radius: 50%;
   background: currentColor;
+  box-shadow: 0 0 0 3px color-mix(in srgb, currentColor 16%, transparent);
   flex-shrink: 0;
 }
 
@@ -299,6 +351,7 @@ textarea {
 
 .chip.chip-toggle:hover {
   color: var(--text-1);
+  border-color: var(--border-strong);
 }
 
 .pager {
@@ -347,6 +400,7 @@ textarea {
   border: 1px solid var(--warn);
   border-radius: var(--r-md);
   background: var(--warn-bg);
+  color: var(--warn);
   font-size: var(--fs-sm);
 }
 
@@ -358,10 +412,11 @@ textarea {
   max-width: 360px;
   padding: var(--sp-3) var(--sp-4);
   border: 1px solid var(--border-2);
-  border-radius: var(--r-md);
+  border-radius: var(--r-lg);
   background: var(--surface);
-  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.14);
+  box-shadow: var(--shadow-2);
   font-size: var(--fs-sm);
+  animation: toast-in var(--t-base) var(--ease);
 }
 
 .toast.bad-toast {
@@ -378,14 +433,21 @@ textarea {
   background: var(--overlay);
 }
 
+@supports (backdrop-filter: blur(1px)) {
+  .dialog-overlay {
+    backdrop-filter: blur(3px);
+  }
+}
+
 .dialog {
   width: min(440px, 100%);
   max-height: 84vh;
   overflow: auto;
   padding: var(--sp-5);
   border: 1px solid var(--border-2);
-  border-radius: var(--r-lg);
+  border-radius: var(--r-xl);
   background: var(--surface);
+  box-shadow: var(--shadow-3);
 }
 
 .dialog-lg {
@@ -395,6 +457,7 @@ textarea {
 .dialog-title {
   font-size: var(--fs-lg);
   font-weight: 600;
+  letter-spacing: -0.01em;
 }
 
 .dialog-text {
@@ -479,7 +542,7 @@ progress {
   width: 100%;
   height: 8px;
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--r-full);
   background: var(--bg-subtle);
   overflow: hidden;
   appearance: none;
@@ -490,12 +553,12 @@ progress::-webkit-progress-bar {
 }
 
 progress::-webkit-progress-value {
-  border-radius: 999px;
+  border-radius: var(--r-full);
   background: var(--inverse-bg);
 }
 
 progress::-moz-progress-bar {
-  border-radius: 999px;
+  border-radius: var(--r-full);
   background: var(--inverse-bg);
 }
 
@@ -541,6 +604,7 @@ progress::-moz-progress-bar {
   color: var(--text-2);
   font-size: var(--fs-base);
   white-space: nowrap;
+  transition: color var(--t-fast) var(--ease);
 }
 
 .tab:hover {
@@ -592,5 +656,16 @@ progress::-moz-progress-bar {
   .dialog.dialog-drawer {
     width: 100%;
     padding: var(--sp-4);
+  }
+}
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
   }
 }

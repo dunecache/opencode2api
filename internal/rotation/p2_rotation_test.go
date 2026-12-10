@@ -21,6 +21,7 @@ func newTestManager(t *testing.T, path string, cfg config.RotationConfig) *Manag
 }
 
 func TestNewMissingFileCreatesGroups(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "state.json")
 	m := newTestManager(t, path, config.RotationConfig{})
 	snap := m.Snapshot()
@@ -113,6 +114,7 @@ func TestConfigureAppliesOrdersAndCurrent(t *testing.T) {
 }
 
 func TestConfigureMovesCurrentOutsideOrder(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "state.json")
 	body := `{"groups":[{"id":"sota","order":["alpha","beta"],"current":"gamma"},{"id":"sweet"}]}`
 	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
@@ -329,6 +331,7 @@ func TestManualLiftsPause(t *testing.T) {
 }
 
 func TestManualPersistenceFailure(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "state.json")
 	m := newTestManager(t, path, config.RotationConfig{})
 	m.Sync(map[string]bool{"glm-5.3": true})
@@ -395,6 +398,7 @@ func TestGroupID(t *testing.T) {
 }
 
 func TestPersistenceRoundTrip(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "state.json")
 	cfg := config.RotationConfig{}
 	m := newTestManager(t, path, cfg)

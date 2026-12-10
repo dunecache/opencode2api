@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"os"
 	"reflect"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -159,17 +161,49 @@ type scopedLogAttr struct {
 	groups []string
 }
 
-// StructuredLogger returns a logger that writes JSON to stdout and mirrors
-// every record into hub. Both outputs pass through redactor, and attributes
-// whose keys mention a password, authorization, cookie or secret are masked.
+// StructuredLogger returns a logger that writes to stdout and mirrors every
+// record into hub. Console output follows the "auto" format: a readable line
+// on a terminal, JSON when piped or redirected.
 func StructuredLogger(level *slog.LevelVar, hub *LogBroker, redactor *config.Redactor) *slog.Logger {
-	return structuredLogger(os.Stdout, level, hub, redactor)
+	return StructuredLoggerFormat(level, hub, redactor, "auto")
+}
+
+// StructuredLoggerFormat is StructuredLogger with an explicit console format.
+// "json" always emits JSON, "text" emits the readable console line, and any
+// other value picks text when stdout is a terminal and JSON otherwise.
+func StructuredLoggerFormat(level *slog.LevelVar, hub *LogBroker, redactor *config.Redactor, format string) *slog.Logger {
+	return structuredLoggerFormat(os.Stdout, level, hub, redactor, format, isTerminal(os.Stdout))
 }
 
 // structuredLogger is StructuredLogger with an explicit JSON output.
 func structuredLogger(output io.Writer, level *slog.LevelVar, hub *LogBroker, redactor *config.Redactor) *slog.Logger {
-	base := slog.NewJSONHandler(output, &slog.HandlerOptions{Level: level})
+	return structuredLoggerFormat(output, level, hub, redactor, "json", false)
+}
+
+func structuredLoggerFormat(output io.Writer, level *slog.LevelVar, hub *LogBroker, redactor *config.Redactor, format string, tty bool) *slog.Logger {
+	var base slog.Handler
+	if consoleFormat(format, tty) {
+		base = newConsoleHandler(output, level, tty)
+	} else {
+		base = slog.NewJSONHandler(output, &slog.HandlerOptions{Level: level})
+	}
 	return slog.New(&hubHandler{base: base, hub: hub, redactor: redactor})
+}
+
+func consoleFormat(format string, tty bool) bool {
+	switch format {
+	case "json":
+		return false
+	case "text":
+		return true
+	default:
+		return tty
+	}
+}
+
+func isTerminal(file *os.File) bool {
+	info, err := file.Stat()
+	return err == nil && info.Mode()&os.ModeCharDevice != 0
 }
 
 // sanitizeLogAttr applies the same policy to scalars, groups and structured
@@ -379,6 +413,215 @@ func (h *hubHandler) addAttr(fields map[string]any, attr slog.Attr, groups []str
 		value = attr.Value.Any()
 	}
 	fields[key] = value
+}
+
+// consoleField is one flattened key/value pair rendered after the message.
+type consoleField struct {
+	key   string
+	value string
+}
+
+// consoleHandler renders records as a single readable line. It performs no
+// redaction itself: hubHandler sanitizes both bound and record attributes
+// before they reach it. Clones share a mutex so concurrent writers never
+// interleave partial lines.
+type consoleHandler struct {
+	out    io.Writer
+	level  slog.Leveler
+	color  bool
+	mu     *sync.Mutex
+	fields []consoleField
+	groups []string
+}
+
+func newConsoleHandler(out io.Writer, level slog.Leveler, color bool) *consoleHandler {
+	return &consoleHandler{out: out, level: level, color: color, mu: new(sync.Mutex)}
+}
+
+func (h *consoleHandler) Enabled(_ context.Context, level slog.Level) bool {
+	return level >= h.level.Level()
+}
+
+func (h *consoleHandler) Handle(_ context.Context, record slog.Record) error {
+	fields := append([]consoleField(nil), h.fields...)
+	prefix := strings.Join(h.groups, ".")
+	record.Attrs(func(attr slog.Attr) bool {
+		fields = appendConsoleAttr(fields, prefix, attr)
+		return true
+	})
+
+	component := ""
+	rest := fields[:0]
+	for _, field := range fields {
+		if field.key == "component" {
+			component = field.value
+			continue
+		}
+		rest = append(rest, field)
+	}
+
+	var line strings.Builder
+	line.WriteString(h.paint("\x1b[2m", record.Time.Format("15:04:05.000")))
+	line.WriteByte(' ')
+	line.WriteString(consoleLevel(record.Level, h.color))
+	if component != "" {
+		line.WriteByte(' ')
+		line.WriteString(h.paint("\x1b[36m", "["+component+"]"))
+	}
+	line.WriteByte(' ')
+	line.WriteString(record.Message)
+	for _, field := range rest {
+		line.WriteString("  ")
+		line.WriteString(h.paint("\x1b[2m", field.key))
+		line.WriteByte('=')
+		line.WriteString(field.value)
+	}
+	line.WriteByte('\n')
+
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	_, err := io.WriteString(h.out, line.String())
+	return err
+}
+
+func (h *consoleHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
+	if len(attrs) == 0 {
+		return h
+	}
+	clone := *h
+	clone.fields = append([]consoleField(nil), h.fields...)
+	prefix := strings.Join(h.groups, ".")
+	for _, attr := range attrs {
+		clone.fields = appendConsoleAttr(clone.fields, prefix, attr)
+	}
+	return &clone
+}
+
+func (h *consoleHandler) WithGroup(name string) slog.Handler {
+	if name == "" {
+		return h
+	}
+	clone := *h
+	clone.groups = append(append([]string(nil), h.groups...), name)
+	return &clone
+}
+
+func (h *consoleHandler) paint(code, text string) string {
+	if !h.color {
+		return text
+	}
+	return code + text + "\x1b[0m"
+}
+
+func consoleLevel(level slog.Level, color bool) string {
+	code := ""
+	switch {
+	case level >= slog.LevelError:
+		code = "\x1b[31m"
+	case level >= slog.LevelWarn:
+		code = "\x1b[33m"
+	case level >= slog.LevelInfo:
+		code = "\x1b[32m"
+	default:
+		code = "\x1b[2m"
+	}
+	label := strings.ToUpper(level.String())
+	for len(label) < 5 {
+		label += " "
+	}
+	if color {
+		return code + label + "\x1b[0m"
+	}
+	return label
+}
+
+func appendConsoleAttr(fields []consoleField, prefix string, attr slog.Attr) []consoleField {
+	if attr.Equal(slog.Attr{}) {
+		return fields
+	}
+	attr.Value = attr.Value.Resolve()
+	key := attr.Key
+	if prefix != "" {
+		if key == "" {
+			key = prefix
+		} else {
+			key = prefix + "." + key
+		}
+	}
+	if attr.Value.Kind() == slog.KindGroup {
+		for _, child := range attr.Value.Group() {
+			fields = appendConsoleAttr(fields, key, child)
+		}
+		return fields
+	}
+	return append(fields, consoleField{key: key, value: consoleValue(key, attr.Value)})
+}
+
+func consoleValue(key string, value slog.Value) string {
+	switch value.Kind() {
+	case slog.KindString:
+		if key == "error" {
+			return quoteConsole(humanizeError(value.String()))
+		}
+		return quoteConsole(value.String())
+	case slog.KindDuration:
+		return value.Duration().String()
+	case slog.KindTime:
+		return value.Time().Format(time.RFC3339)
+	default:
+		return quoteConsole(fmt.Sprint(value.Any()))
+	}
+}
+
+func quoteConsole(value string) string {
+	if value == "" {
+		return `""`
+	}
+	for _, character := range value {
+		if character <= ' ' || character == '"' || character == '=' {
+			return strconv.Quote(value)
+		}
+	}
+	return value
+}
+
+// humanizeError turns the most common transport failures into a short
+// sentence, keeping the host so a timeout still says what timed out. Anything
+// it does not recognize is returned unchanged.
+func humanizeError(value string) string {
+	summary := ""
+	switch {
+	case strings.Contains(value, "i/o timeout"):
+		summary = "timed out (i/o timeout)"
+	case strings.Contains(value, "context deadline exceeded"):
+		summary = "timed out (deadline exceeded)"
+	case strings.Contains(value, "TLS handshake timeout"):
+		summary = "TLS handshake timed out"
+	case strings.Contains(value, "connection refused"):
+		summary = "connection refused"
+	case strings.Contains(value, "no such host"):
+		summary = "host not found"
+	case strings.Contains(value, "connection reset by peer"):
+		summary = "connection reset by peer"
+	}
+	if summary == "" {
+		return value
+	}
+	if host := errorHost(value); host != "" {
+		return host + ": " + summary
+	}
+	return summary
+}
+
+func errorHost(value string) string {
+	_, rest, ok := strings.Cut(value, "://")
+	if !ok {
+		return ""
+	}
+	if index := strings.IndexAny(rest, `/" `); index >= 0 {
+		rest = rest[:index]
+	}
+	return rest
 }
 
 // SetLogLevel applies a configured level name to level. Anything other than

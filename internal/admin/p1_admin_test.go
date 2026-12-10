@@ -21,6 +21,15 @@ import (
 const (
 	adminTestUser     = "admin"
 	adminTestPassword = "test-password"
+	// adminTestPasswordHash is an argon2id hash of adminTestPassword produced
+	// by config.HashPassword. Every login re-derives the key, so the harness
+	// reuses one fixture instead of paying a 64 MiB derivation per test.
+	adminTestPasswordHash = "$argon2id$v=19$m=65536,t=3,p=2$jJ/OPC6OQXF42k7EWbJChA$xWl8mp36fHwG3sFELGAzJ+a0JwZreOgIdF0+EVx5KAA"
+	// deadProxyEntry keeps every upstream call, including the gateway's proxy
+	// health checks, inside the process: connecting to a closed local port
+	// fails at once, while the default "direct" route would otherwise probe
+	// the public OpenCode origin over the real network.
+	deadProxyEntry = "http://127.0.0.1:1"
 )
 
 // adminHarness runs the real management server against a RuntimeController
@@ -45,15 +54,12 @@ func newAdminHarness(t *testing.T) *adminHarness {
 	t.Helper()
 	dir := t.TempDir()
 	configPath := filepath.Join(dir, "config.json")
-	hash, err := config.HashPassword(adminTestPassword)
-	if err != nil {
-		t.Fatalf("hash password: %v", err)
-	}
 	cfg := config.Config{
 		Listen:     "127.0.0.1:0",
 		ServerKeys: []string{"sk-test-local"},
 		Anonymous:  false,
 		Prefer:     config.TierGo,
+		Proxies:    []string{deadProxyEntry},
 		GoKeys:     []string{"sk-go-test"},
 		Upstream: config.UpstreamConfig{
 			Zen:       "http://127.0.0.1:1/zen",
@@ -72,9 +78,9 @@ func newAdminHarness(t *testing.T) *adminHarness {
 		},
 		Logging: config.LoggingConfig{Level: "error", RingSize: 100},
 		WebUI: config.WebUIConfig{
-			Enabled: true, Listen: "127.0.0.1:0",
-			Username: adminTestUser, PasswordHash: hash, SessionTTLMinutes: 60,
-		},
+				Enabled: true, Listen: "127.0.0.1:0",
+				Username: adminTestUser, PasswordHash: adminTestPasswordHash, SessionTTLMinutes: 60,
+			},
 		Providers: []config.ProviderConfig{{
 			ID:          "local",
 			Kind:        config.ProviderKindOpenAICompatible,
@@ -177,73 +183,83 @@ func adminStringAt(value map[string]any, path ...string) string {
 	return text
 }
 
+// TestP1AdminAuthBoundary covers the session boundary, the config view's
+// secret redaction, the CSRF/origin guards and the static-file security
+// headers. The read-only checks share one harness and one login because every
+// login re-derives the argon2id hash and every harness builds a full runtime.
 func TestP1AdminAuthBoundary(t *testing.T) {
 	h := newAdminHarness(t)
 
-	unauthenticated := h.do(http.MethodGet, "/api/config", nil, nil)
-	h.requireStatus(unauthenticated, http.StatusUnauthorized)
-	if code := adminStringAt(unauthenticated.JSON, "error", "code"); code != "authentication_required" {
-		t.Fatalf("unauthenticated code = %q; body: %s", code, unauthenticated.Body)
-	}
-
-	wrong := h.do(http.MethodPost, "/api/auth/login", map[string]any{
-		"username": adminTestUser, "password": "wrong",
-	}, nil)
-	h.requireStatus(wrong, http.StatusUnauthorized)
-	if code := adminStringAt(wrong.JSON, "error", "code"); code != "invalid_credentials" {
-		t.Fatalf("wrong-password code = %q; body: %s", code, wrong.Body)
-	}
-
-	h.login()
-	session := h.do(http.MethodGet, "/api/auth/session", nil, nil)
-	h.requireStatus(session, http.StatusOK)
-	if authenticated, _ := session.JSON["authenticated"].(bool); !authenticated {
-		t.Fatalf("session not authenticated: %s", session.Body)
-	}
-
-	cfg := h.do(http.MethodGet, "/api/config", nil, nil)
-	h.requireStatus(cfg, http.StatusOK)
-	if strings.Contains(string(cfg.Body), "sk-test-local") {
-		t.Fatalf("config view leaked a server key: %s", cfg.Body)
-	}
-	if strings.Contains(string(cfg.Body), adminTestPassword) {
-		t.Fatalf("config view leaked the password: %s", cfg.Body)
-	}
-}
-
-func TestP1AdminCSRFOriginAndStatic(t *testing.T) {
-	h := newAdminHarness(t)
-	h.login()
-
-	noCSRF := h.do(http.MethodPut, "/api/config", map[string]any{}, nil)
-	h.requireStatus(noCSRF, http.StatusForbidden)
-	if code := adminStringAt(noCSRF.JSON, "error", "code"); code != "csrf_failed" {
-		t.Fatalf("no-CSRF code = %q; body: %s", code, noCSRF.Body)
-	}
-
-	badOrigin := h.do(http.MethodPut, "/api/config", map[string]any{}, map[string]string{
-		"X-CSRF-Token": h.csrf,
-		"Origin":       "https://evil.example",
+	t.Run("unauthenticated request is rejected", func(t *testing.T) {
+		unauthenticated := h.do(http.MethodGet, "/api/config", nil, nil)
+		h.requireStatus(unauthenticated, http.StatusUnauthorized)
+		if code := adminStringAt(unauthenticated.JSON, "error", "code"); code != "authentication_required" {
+			t.Fatalf("unauthenticated code = %q; body: %s", code, unauthenticated.Body)
+		}
 	})
-	h.requireStatus(badOrigin, http.StatusForbidden)
-	if code := adminStringAt(badOrigin.JSON, "error", "code"); code != "origin_failed" {
-		t.Fatalf("bad-origin code = %q; body: %s", code, badOrigin.Body)
-	}
 
-	unknown := h.do(http.MethodGet, "/api/does-not-exist", nil, nil)
-	h.requireStatus(unknown, http.StatusNotFound)
-	if code := adminStringAt(unknown.JSON, "error", "code"); code != "not_found" {
-		t.Fatalf("unknown API code = %q; body: %s", code, unknown.Body)
-	}
+	t.Run("wrong password is rejected", func(t *testing.T) {
+		wrong := h.do(http.MethodPost, "/api/auth/login", map[string]any{
+			"username": adminTestUser, "password": "wrong",
+		}, nil)
+		h.requireStatus(wrong, http.StatusUnauthorized)
+		if code := adminStringAt(wrong.JSON, "error", "code"); code != "invalid_credentials" {
+			t.Fatalf("wrong-password code = %q; body: %s", code, wrong.Body)
+		}
+	})
 
-	index := h.do(http.MethodGet, "/", nil, nil)
-	h.requireStatus(index, http.StatusOK)
-	if csp := index.Header.Get("Content-Security-Policy"); !strings.Contains(csp, "default-src 'self'") {
-		t.Fatalf("missing CSP header: %q", csp)
-	}
-	if index.Header.Get("X-Frame-Options") != "DENY" {
-		t.Fatalf("missing X-Frame-Options: %q", index.Header.Get("X-Frame-Options"))
-	}
+	h.login()
+
+	t.Run("session is authenticated and redacts secrets", func(t *testing.T) {
+		session := h.do(http.MethodGet, "/api/auth/session", nil, nil)
+		h.requireStatus(session, http.StatusOK)
+		if authenticated, _ := session.JSON["authenticated"].(bool); !authenticated {
+			t.Fatalf("session not authenticated: %s", session.Body)
+		}
+
+		cfg := h.do(http.MethodGet, "/api/config", nil, nil)
+		h.requireStatus(cfg, http.StatusOK)
+		if strings.Contains(string(cfg.Body), "sk-test-local") {
+			t.Fatalf("config view leaked a server key: %s", cfg.Body)
+		}
+		if strings.Contains(string(cfg.Body), adminTestPassword) {
+			t.Fatalf("config view leaked the password: %s", cfg.Body)
+		}
+	})
+
+	t.Run("mutating request needs a matching CSRF token and origin", func(t *testing.T) {
+		noCSRF := h.do(http.MethodPut, "/api/config", map[string]any{}, nil)
+		h.requireStatus(noCSRF, http.StatusForbidden)
+		if code := adminStringAt(noCSRF.JSON, "error", "code"); code != "csrf_failed" {
+			t.Fatalf("no-CSRF code = %q; body: %s", code, noCSRF.Body)
+		}
+
+		badOrigin := h.do(http.MethodPut, "/api/config", map[string]any{}, map[string]string{
+			"X-CSRF-Token": h.csrf,
+			"Origin":       "https://evil.example",
+		})
+		h.requireStatus(badOrigin, http.StatusForbidden)
+		if code := adminStringAt(badOrigin.JSON, "error", "code"); code != "origin_failed" {
+			t.Fatalf("bad-origin code = %q; body: %s", code, badOrigin.Body)
+		}
+	})
+
+	t.Run("unknown API path and static file carry their own guards", func(t *testing.T) {
+		unknown := h.do(http.MethodGet, "/api/does-not-exist", nil, nil)
+		h.requireStatus(unknown, http.StatusNotFound)
+		if code := adminStringAt(unknown.JSON, "error", "code"); code != "not_found" {
+			t.Fatalf("unknown API code = %q; body: %s", code, unknown.Body)
+		}
+
+		index := h.do(http.MethodGet, "/", nil, nil)
+		h.requireStatus(index, http.StatusOK)
+		if csp := index.Header.Get("Content-Security-Policy"); !strings.Contains(csp, "default-src 'self'") {
+			t.Fatalf("missing CSP header: %q", csp)
+		}
+		if index.Header.Get("X-Frame-Options") != "DENY" {
+			t.Fatalf("missing X-Frame-Options: %q", index.Header.Get("X-Frame-Options"))
+		}
+	})
 }
 
 func TestP1AdminProvidersRoundTrip(t *testing.T) {

@@ -1,6 +1,6 @@
 // Live log stream: SSE connection, bounded buffer and rendering. The
 // connection lifecycle is owned by the console shell.
-import { $, el, timeOnly, toast } from "./ui.js";
+import { $, el, localTime, timeOnly, toast } from "./ui.js";
 import { t } from "./i18n.js";
 
 let events = [];
@@ -8,6 +8,26 @@ let source = null;
 let paused = false;
 let visible = false;
 let renderPending = false;
+
+function fieldText(value) {
+  if (value === null) return "null";
+  if (typeof value === "string") return value;
+  return JSON.stringify(value);
+}
+
+function fieldsNode(fields) {
+  const entries = Object.entries(fields || {});
+  if (!entries.length) return null;
+  return el("details", { class: "log-fields" }, [
+    el("summary", { text: `${t("字段", "logs.fields")} · ${entries.length}` }),
+    ...entries.map(([key, value]) =>
+      el("div", { class: "log-field" }, [
+        el("span", { class: "log-field-key", text: key }),
+        el("span", { class: "log-field-value", text: fieldText(value) }),
+      ]),
+    ),
+  ]);
+}
 
 function render() {
   const level = $("#log-level").value;
@@ -28,11 +48,11 @@ function render() {
       item.level === "error" ? "bad" : item.level === "warn" ? "warn" : item.level === "info" ? "ok" : "";
     host.append(
       el("div", { class: "log" }, [
-        el("span", { class: "log-time", text: timeOnly(item.time) }),
-        el("span", { class: levelClass, text: item.level }),
+        el("span", { class: "log-time", text: timeOnly(item.time), title: localTime(item.time) }),
+        el("span", { class: `log-level ${levelClass}`.trim(), text: item.level }),
         el("span", { class: "log-component", text: item.component || "core" }),
         el("span", { class: "log-message", text: item.message }),
-        el("span", { class: "log-fields", text: JSON.stringify(item.fields || {}) }),
+        fieldsNode(item.fields),
       ]),
     );
   });

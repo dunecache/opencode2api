@@ -75,6 +75,7 @@ Valori predefiniti comuni per la gestione:
 | `webui.enabled` | Disabilitata nei valori incorporati; abilitata nell'esempio. |
 | `webui.listen` | `0.0.0.0:8081`. |
 | `logging.level` | `info`; supporta `debug`, `info`, `warn`, `error`. |
+| `logging.format` | `auto`; `text` mostra una riga leggibile, `json` forza l'output strutturato, `auto` sceglie testo solo quando stdout è un terminale. Richiede un riavvio. |
 | `logging.ring_size` | `2000`; intervallo 100–50.000. |
 | `logging.dump_request_bodies` | `false`; richiede anche debug, con un massimo di 64 KiB per corpo preparato. |
 | `models.active_probes` | `false`; il traffico reale fornisce le osservazioni predefinite sulla disponibilità. |

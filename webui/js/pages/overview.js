@@ -1,6 +1,7 @@
 // Page: 概览 — readiness checklist, metrics, resources and token usage.
+import { loadProviders } from "../data.js";
 import * as store from "../store.js";
-import { $, bindTabs, el, emptyRow, formatNumber, timeOnly } from "../ui.js";
+import { $, $$, bindTabs, el, emptyRow, formatNumber, timeOnly } from "../ui.js";
 import { t, onChange } from "../i18n.js";
 
 function renderChecklist() {
@@ -24,8 +25,10 @@ function renderChecklist() {
     ],
     [
       t("选择上游通道", "guide.step.upstream"),
-      t("至少有 Zen / Go Key，或启用匿名通道。", "guide.step.upstream.desc"),
-      (config.zen_keys || []).length + (config.go_keys || []).length > 0 || config.anonymous,
+      t("至少一个上游可用：OpenCode Zen / Go 密钥、自定义提供商，或启用匿名通道。", "guide.step.upstream.desc"),
+      (config.zen_keys || []).length + (config.go_keys || []).length > 0 ||
+        config.anonymous ||
+        (store.get("providers")?.providers || []).some((provider) => provider.origin === "custom"),
     ],
     [
       t("检查 Proxy", "guide.step.proxy"),
@@ -231,23 +234,73 @@ function renderUsage(monitor) {
   renderTiers(usage);
 }
 
+function renderUpstreams() {
+  const host = $("#overview-providers");
+  if (!host) return;
+  const list = store.get("providers");
+  const providers = Array.isArray(list) ? list : list?.providers || [];
+  host.replaceChildren();
+  for (const provider of providers) {
+    const models = (provider.models || []).length;
+    const keys = (provider.keys || []).length;
+    host.append(
+      el("tr", {}, [
+        el("td", {}, [
+          el("div", { class: "providers-provider" }, [
+            el("span", { class: "providers-id", text: provider.id }),
+            el("span", {
+              class: `providers-badge ${provider.origin || "builtin"}`,
+              text:
+                provider.origin === "custom"
+                  ? t("自定义", "providers.badge.custom")
+                  : provider.origin === "override"
+                    ? t("覆盖", "providers.badge.override")
+                    : t("内置", "providers.badge.builtin"),
+            }),
+          ]),
+        ]),
+        el("td", { text: provider.kind || "—" }),
+        el("td", { class: "num", text: String(models) }),
+        el("td", { class: "num", text: String(keys) }),
+        el("td", {
+          text:
+            provider.kind === "openai-compatible" &&
+            provider.discovery?.mode &&
+            provider.discovery.mode !== "off"
+              ? t("已启用", "availability.enabledLabel")
+              : t("手动列表", "providers.discovery.manual"),
+        }),
+      ]),
+    );
+  }
+  if (!host.children.length)
+    emptyRow(host, 5, t("尚未加载提供商列表", "overview.upstream.pending"));
+}
+
 function render() {
   renderChecklist();
   const monitor = store.get("monitor");
   if (!monitor) return;
   renderSummary(monitor);
   renderUsage(monitor);
+  renderUpstreams();
 }
 
 export default {
   id: "overview",
   title: "概览",
-  sub: "运行指标、Token 用量与资源状态。",
+  sub: "运行指标、上游状态与 Token 用量。",
   init() {
     bindTabs($("#page-overview"));
     store.on("monitor", render);
     store.on("config", renderChecklist);
+    store.on("providers", renderUpstreams);
     onChange(render);
   },
-  show: render,
+  show() {
+    // Providers are only fetched once logged in: the console can open straight
+    // on another page, and this page is where the upstream table lives.
+    if (!store.get("providers")) loadProviders();
+    render();
+  },
 };

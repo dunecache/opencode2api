@@ -152,7 +152,7 @@ function resetCreated() {
 export default {
   id: "api-keys",
   title: "API Key 管理",
-  sub: "给每个调用方独立的访问密钥。",
+  sub: "给每个调用方独立的访问密钥；自定义上游密钥在上游提供商页管理。",
   init() {
     $("#api-key-form").addEventListener("submit", create);
     $("#api-key-refresh").addEventListener("click", load);

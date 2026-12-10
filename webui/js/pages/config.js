@@ -119,6 +119,7 @@ function fillConfig(value) {
   $("#c-attempt-timeout").value = value.performance.attempt_timeout_seconds;
   $("#c-first-event-timeout").value = value.performance.first_event_timeout_seconds || 0;
   $("#c-level").value = value.logging.level;
+  $("#c-format").value = value.logging.format || "auto";
   $("#c-ring").value = value.logging.ring_size;
   $("#c-dump-bodies").checked = !!value.logging.dump_request_bodies;
   ["server_keys", "zen_keys", "go_keys"].forEach(renderChips);
@@ -192,6 +193,7 @@ async function save(event) {
       },
       logging: {
         level: $("#c-level").value,
+        format: $("#c-format").value,
         ring_size: numberValue("#c-ring"),
         dump_request_bodies: $("#c-dump-bodies").checked,
       },

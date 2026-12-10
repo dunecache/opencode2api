@@ -261,12 +261,12 @@ func TestP0ProtocolConversionMatrix(t *testing.T) {
 	}
 
 	for _, style := range styles {
+		h := newHarness(t, harnessConfig{
+			providerStyle:  style.style,
+			providerModels: []string{"reasoner"},
+		})
 		for _, client := range clients {
 			t.Run(style.name+"/"+client.name, func(t *testing.T) {
-				h := newHarness(t, harnessConfig{
-					providerStyle:  style.style,
-					providerModels: []string{"reasoner"},
-				})
 				body := map[string]any{"model": "mock/reasoner"}
 				for key, value := range client.body {
 					body[key] = value

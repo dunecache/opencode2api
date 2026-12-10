@@ -253,10 +253,14 @@ func (b *AnonymousBackoffConfig) Normalize() error {
 	return nil
 }
 
-// LoggingConfig sets the minimum log level (debug, info, warn or error) and
-// RingSize, the number of recent log events kept in memory for the WebUI.
+// LoggingConfig sets the minimum log level (debug, info, warn or error), the
+// console format (auto, json or text), and RingSize, the number of recent log
+// events kept in memory for the WebUI. Auto renders a readable console when
+// stdout is a terminal and JSON otherwise, so piped and container logs stay
+// machine-parseable.
 type LoggingConfig struct {
 	Level    string `json:"level"`
+	Format   string `json:"format"`
 	RingSize int    `json:"ring_size"`
 	// DumpRequestBodies logs the exact bytes sent upstream (redacted, capped)
 	// so retry and translation problems can be diagnosed without patching the
@@ -358,7 +362,7 @@ func Load(path string) (Config, error) {
 		Retry:       RetryConfig{MaxAttempts: 3, TimeoutSeconds: 300},
 		Models:      ModelsConfig{RefreshSeconds: 300, Protocols: map[string]string{}},
 		Performance: PerformanceConfig{MaxIdleConns: 2048, MaxIdleConnsPerHost: 256, MaxConnsPerHost: 0, IdleConnTimeoutSeconds: 120, ConnectTimeoutSeconds: 5, FailureCooldownSeconds: 15},
-		Logging:     LoggingConfig{Level: "info", RingSize: 2000},
+		Logging:     LoggingConfig{Level: "info", Format: "auto", RingSize: 2000},
 		WebUI:       WebUIConfig{Listen: "0.0.0.0:8081", SessionTTLMinutes: 720},
 		Prefer:      TierGo,
 	}
@@ -493,6 +497,13 @@ func Normalize(path string, cfg Config) (Config, error) {
 	}
 	if cfg.Logging.Level != "debug" && cfg.Logging.Level != "info" && cfg.Logging.Level != "warn" && cfg.Logging.Level != "error" {
 		return Config{}, errors.New("logging.level must be debug, info, warn, or error")
+	}
+	switch cfg.Logging.Format {
+	case "":
+		cfg.Logging.Format = "auto"
+	case "auto", "json", "text":
+	default:
+		return Config{}, errors.New("logging.format must be auto, json, or text")
 	}
 	if cfg.Logging.RingSize < 100 || cfg.Logging.RingSize > 50000 {
 		return Config{}, errors.New("logging.ring_size must be between 100 and 50000")

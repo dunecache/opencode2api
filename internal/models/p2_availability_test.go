@@ -12,6 +12,7 @@ import (
 )
 
 func TestP2AvailabilityStoreLoadAndMigration(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	path := filepath.Join(dir, "availability.json")
 	items := map[string]Availability{
@@ -65,6 +66,7 @@ func TestP2AvailabilityStoreErrorsAndEmpty(t *testing.T) {
 }
 
 func TestP2AvailabilitySetManualAndRestore(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "availability.json")
 	store, err := AvailabilityStore(path)
 	if err != nil {
@@ -327,6 +329,7 @@ func TestP2CatalogAvailabilityIntegration(t *testing.T) {
 }
 
 func TestP2AvailabilitySavePermissions(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "availability.json")
 	store, err := AvailabilityStore(path)
 	if err != nil {

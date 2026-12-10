@@ -32,6 +32,7 @@ func p2PopulatedCatalog() *ModelCatalog {
 }
 
 func TestP2CatalogCacheRoundTrip(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "catalog.json")
 	c := p2PopulatedCatalog()
 	c.SetCachePath(path)
@@ -75,6 +76,7 @@ func TestP2CatalogCacheRoundTrip(t *testing.T) {
 }
 
 func TestP2CatalogCacheLoadClearsOAuthTier(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "catalog.json")
 	c := Catalog(config.TierZen, nil)
 	c.ReplaceWithCapabilities(
@@ -222,6 +224,7 @@ func TestP2NormalizeModelIDs(t *testing.T) {
 }
 
 func TestP2SaveModelCatalogCachePermissions(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "cache.json")
 	cache := modelCatalogCache{
 		SchemaVersion: modelCatalogCacheSchemaVersion,

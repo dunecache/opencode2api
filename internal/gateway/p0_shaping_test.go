@@ -305,18 +305,17 @@ func TestP0ShapingIdentityHeaders(t *testing.T) {
 }
 
 func TestP0ReasoningEffortE2E(t *testing.T) {
-	newEffortHarness := func(t *testing.T) *harness {
-		return newHarness(t, harnessConfig{
-			providerModels: []string{"reasoner"},
-			reasoning: config.ReasoningConfig{
-				Effort:           "medium",
-				SupportedByModel: map[string][]string{"mock/reasoner": {"low", "medium"}},
-			},
-		})
-	}
+	// Four subtests share one forced-default harness; only the final case
+	// needs a harness without a forced effort.
+	h := newHarness(t, harnessConfig{
+		providerModels: []string{"reasoner"},
+		reasoning: config.ReasoningConfig{
+			Effort:           "medium",
+			SupportedByModel: map[string][]string{"mock/reasoner": {"low", "medium"}},
+		},
+	})
 
 	t.Run("chat clamps unsupported max to the forced default", func(t *testing.T) {
-		h := newEffortHarness(t)
 		resp := h.postChat(map[string]any{
 			"model": "mock/reasoner", "messages": []any{map[string]any{"role": "user", "content": "hi"}},
 			"reasoning_effort": "max",
@@ -328,7 +327,6 @@ func TestP0ReasoningEffortE2E(t *testing.T) {
 	})
 
 	t.Run("chat forwards a supported level", func(t *testing.T) {
-		h := newEffortHarness(t)
 		resp := h.postChat(map[string]any{
 			"model": "mock/reasoner", "messages": []any{map[string]any{"role": "user", "content": "hi"}},
 			"reasoning_effort": "low",
@@ -340,7 +338,6 @@ func TestP0ReasoningEffortE2E(t *testing.T) {
 	})
 
 	t.Run("responses effort is validated before chat conversion", func(t *testing.T) {
-		h := newEffortHarness(t)
 		resp := h.postResponses(map[string]any{
 			"model": "mock/reasoner", "input": "hi",
 			"reasoning": map[string]any{"effort": "max"},
@@ -352,7 +349,6 @@ func TestP0ReasoningEffortE2E(t *testing.T) {
 	})
 
 	t.Run("anthropic output_config effort is validated", func(t *testing.T) {
-		h := newEffortHarness(t)
 		resp := h.postAnthropic(map[string]any{
 			"model": "mock/reasoner", "max_tokens": 16,
 			"messages":      []any{map[string]any{"role": "user", "content": "hi"}},

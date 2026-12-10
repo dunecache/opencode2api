@@ -290,29 +290,42 @@ function renderRouteModels() {
     .forEach((item) => {
       const eligibility = item.anonymous_eligibility || {};
       const plan = [...(item.anonymous ? ["anonymous"] : []), ...(item.key_tiers || [])];
+      // A custom provider is its own lane: the anonymous-lane columns describe
+      // the OpenCode pools and do not apply to it.
+      const providerRoute = !!item.provider;
       host.append(
         el("tr", {}, [
           el("td", { class: "mono", text: item.model }),
+          el("td", {
+            class: "mono",
+            text: item.provider || t("OpenCode 通道", "diag.provider.opencode"),
+          }),
           el("td", { text: `${item.native_protocol} · ${item.protocol_source}` }),
           el("td", {
             class: item.route_error ? "bad" : "",
-            text: item.route_error || (plan.length ? plan.join(" → ") : "—"),
+            text: item.route_error || (providerRoute ? item.provider : plan.length ? plan.join(" → ") : "—"),
           }),
           el("td", {
-            class: eligibility.allowed ? "ok" : "warn",
-            text: eligibility.allowed ? t("允许", "common.allowed") : t("拒绝", "common.denied"),
+            class: providerRoute ? "" : eligibility.allowed ? "ok" : "warn",
+            text: providerRoute
+              ? t("不适用", "diag.notApplicable")
+              : eligibility.allowed
+                ? t("允许", "common.allowed")
+                : t("拒绝", "common.denied"),
           }),
-          el("td", { text: eligibility.source || "—" }),
+          el("td", { text: providerRoute ? t("自定义上游", "diag.source.provider") : eligibility.source || "—" }),
           el("td", {
             class: "num",
-            text: `${eligibility.input_cost == null ? "?" : eligibility.input_cost} / ${
-              eligibility.output_cost == null ? "?" : eligibility.output_cost
-            }`,
+            text: providerRoute
+              ? t("由上游决定", "diag.cost.provider")
+              : `${eligibility.input_cost == null ? "?" : eligibility.input_cost} / ${
+                  eligibility.output_cost == null ? "?" : eligibility.output_cost
+                }`,
           }),
         ]),
       );
     });
-  if (!host.children.length) emptyRow(host, 6, t("没有匹配模型", "diag.noMatch"));
+  if (!host.children.length) emptyRow(host, 7, t("没有匹配模型", "diag.noMatch"));
 }
 
 const pagerState = {

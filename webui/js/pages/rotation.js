@@ -230,7 +230,7 @@ async function save(event) {
 export default {
   id: "rotation",
   title: "模型轮转",
-  sub: "共享当前模型、故障切换与尝试记录。",
+  sub: "SOTA 与甜点别名分组、顺序与最近尝试；仅作用于内置 OpenCode Go 通道。",
   init() {
     $("#rotation-refresh").addEventListener("click", () => {
       if (dirty) {

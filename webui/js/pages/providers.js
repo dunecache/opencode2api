@@ -1,14 +1,15 @@
-// Page: 提供商 — inspect built-in/custom upstreams and edit their overrides.
+// Page: 上游提供商 — built-in OpenCode lanes and custom upstream providers.
 import { api } from "../api.js";
 import { loadProviders } from "../data.js";
 import * as store from "../store.js";
 import { t, onChange } from "../i18n.js";
-import { $, confirmDialog, el, emptyRow, openDialog, toast } from "../ui.js";
+import { $, $$, confirmDialog, copyText, el, emptyRow, formatNumber, openDialog, toast } from "../ui.js";
 
 const OPENCODE_STYLES = ["opencode-v1", "opencode-v2"];
 const COMPATIBLE_STYLES = ["openai", "anthropic"];
 const AGENT_SHAPE = "opencode-agent-shape";
 
+const filters = { query: "", kind: "all" };
 let busy = false;
 
 const providerList = (value = store.get("providers")) =>
@@ -22,55 +23,97 @@ const badgeText = (origin) => {
 
 const countText = (value) => t(`${value}`, "providers.count", value);
 
-function ensureChrome() {
-  const section = $("#page-providers .section") || $("#page-providers");
-  if (!section) return;
-  const existing = $("#providers-summary");
-  const summary = existing || el("p", {
-    id: "providers-summary",
-    class: "section-caption providers-summary",
-    "aria-live": "polite",
-  });
-  if (!existing) {
-    const hint = section.querySelector('[data-i18n="providers.legacyHint"]');
-    const head = section.querySelector(".section-head");
-    if (hint) hint.after(summary);
-    else if (head) head.after(summary);
-    else section.prepend(summary);
-  }
-  if (!$("#providers-legacy-link")) {
-    const link = el("p", { id: "providers-legacy-link", class: "section-caption providers-legacy-link" });
-    link.append(el("a", { href: "#config" }));
-    summary.after(link);
-  }
+const isCustom = (provider) => provider.origin === "custom";
+
+// The list holds one row per provider, so the table is wide; search and the
+// kind chips narrow it to the upstream the operator is looking for.
+const exposedModels = (provider) =>
+  (provider.models || []).map((model) => (provider.model_prefix || "") + model);
+
+const matches = (provider) => {
+  if (filters.kind === "opencode" && provider.kind !== "opencode") return false;
+  if (filters.kind === "openai-compatible" && provider.kind !== "openai-compatible") return false;
+  if (filters.kind === "custom" && !isCustom(provider)) return false;
+  if (!filters.query) return true;
+  return [provider.id, provider.base_url || "", ...exposedModels(provider)]
+    .join(" ")
+    .toLowerCase()
+    .includes(filters.query);
+};
+
+function setText(selector, value) {
+  const node = $(selector);
+  if (node) node.textContent = value;
 }
 
-function syncChrome(count) {
-  ensureChrome();
-  const summary = $("#providers-summary");
-  if (summary) summary.textContent = t(`共 ${count} 个提供商`, "providers.summary", count);
-  const link = $("#providers-legacy-link a");
-  if (link) {
-    link.textContent = t(
-      "在配置中心编辑 Zen/Go 上游与匿名设置",
-      "providers.legacyLink",
-    );
+function renderMetrics(list) {
+  const custom = list.filter(isCustom).length;
+  const models = list.reduce((total, provider) => total + (provider.models || []).length, 0);
+  const keys = list.reduce((total, provider) => total + (provider.keys || []).length, 0);
+  setText("#providers-metric-total", String(list.length));
+  setText("#providers-metric-custom", String(custom));
+  setText("#providers-metric-models", formatNumber(models));
+  setText("#providers-metric-keys", String(keys));
+}
+
+function renderSummary(list, shown) {
+  const custom = list.filter(isCustom).length;
+  const builtin = list.length - custom;
+  const base = t(
+    `共 ${list.length} 个提供商 · 内置 ${builtin} · 自定义 ${custom}`,
+    "providers.summary",
+    list.length,
+    builtin,
+    custom,
+  );
+  setText(
+    "#providers-summary",
+    shown === list.length ? base : `${base} · ${t(`匹配 ${shown} 个`, "providers.summaryFiltered", shown)}`,
+  );
+}
+
+function renderGroup(host, group, emptyMessage) {
+  host.replaceChildren();
+  if (!group.length) {
+    emptyRow(host, 8, emptyMessage);
+    return;
   }
+  for (const provider of group) host.append(renderRow(provider));
 }
 
 function render(value) {
-  ensureChrome();
-  const host = $("#providers-rows");
-  if (!host) return;
   const list = providerList(value);
-  syncChrome(list.length);
-  host.replaceChildren();
-  for (const provider of list) host.append(renderRow(provider));
-  if (!list.length) emptyRow(host, 8, t("暂无提供商", "providers.empty"));
+  renderMetrics(list);
+  const shown = list.filter(matches);
+  renderGroup(
+    $("#providers-rows-builtin"),
+    shown.filter((provider) => !isCustom(provider)),
+    list.filter((provider) => !isCustom(provider)).length
+      ? t("没有匹配的内置通道", "providers.noMatchBuiltin")
+      : t("暂无内置通道", "providers.noBuiltin"),
+  );
+  // A console without custom providers leads with an invitation instead of an
+  // empty table; once one exists the table stays and only filters hide rows.
+  const customBlock = $("#providers-custom-table");
+  const emptyCard = $("#providers-custom-empty");
+  const hasCustom = list.some(isCustom);
+  customBlock?.classList.toggle("hidden", !hasCustom);
+  emptyCard?.classList.toggle("hidden", hasCustom);
+  renderGroup(
+    $("#providers-rows-custom"),
+    shown.filter(isCustom),
+    t("没有匹配的自定义提供商", "providers.noMatchCustom"),
+  );
+  renderSummary(list, shown.length);
 }
 
 function renderRow(provider) {
   const actions = el("div", { class: "providers-actions" });
+  const models = exposedModels(provider);
+  if (models.length)
+    actions.append(
+      actionButton("providers.action.models", "查看模型", "btn-ghost", () => openModels(provider, models)),
+    );
   if (provider.origin === "builtin") {
     actions.append(
       actionButton("providers.action.override", "覆盖", "btn-ghost", () =>
@@ -97,10 +140,7 @@ function renderRow(provider) {
     );
   }
 
-  const exposedModels = (provider.models || []).map(
-    (model) => (provider.model_prefix || "") + model,
-  );
-  const modelCount = exposedModels.length;
+  const modelCount = models.length;
   const prefix = provider.model_prefix
     ? el("span", {
         class: "providers-hint",
@@ -109,10 +149,8 @@ function renderRow(provider) {
     : null;
   const modelList = el("span", {
     class: "providers-model-list mono",
-    title: exposedModels.join("\n") || t("暂无模型", "providers.empty"),
-    text: exposedModels.length
-      ? `${modelCount} · ${exposedModels.join(", ")}`
-      : countText(0),
+    title: models.join("\n") || t("暂无模型", "providers.empty"),
+    text: modelCount ? `${modelCount} · ${models.join(", ")}` : countText(0),
   });
 
   return el("tr", {}, [
@@ -122,6 +160,10 @@ function renderRow(provider) {
         el("span", {
           class: `providers-badge ${provider.origin || "builtin"}`,
           text: badgeText(provider.origin),
+        }),
+        el("span", {
+          class: `providers-badge kind-${provider.kind || "unknown"}`,
+          text: kindText(provider.kind),
         }),
       ]),
     ]),
@@ -143,6 +185,12 @@ function renderRow(provider) {
   ]);
 }
 
+function kindText(kind) {
+  if (kind === "opencode") return t("OpenCode", "providers.kind.opencode");
+  if (kind === "openai-compatible") return t("OpenAI 兼容", "providers.kind.compatible");
+  return "—";
+}
+
 function actionButton(key, fallback, kind, onClick) {
   const button = el("button", {
     type: "button",
@@ -153,11 +201,35 @@ function actionButton(key, fallback, kind, onClick) {
   return button;
 }
 
+// Discovery is the only automatic model source, so the column names it instead
+// of repeating the mode the editor already stores.
 function discoveryText(provider) {
   if (provider.kind !== "openai-compatible") return "—";
   const discovery = provider.discovery;
-  if (!discovery || !discovery.mode || discovery.mode === "off") return "—";
-  return `${discovery.mode} · ${discovery.path || "/models"}`;
+  if (!discovery || !discovery.mode || discovery.mode === "off")
+    return t("手动列表", "providers.discovery.manual");
+  return t(`发现 · ${discovery.path || "/models"}`, "providers.discovery.auto", discovery.path || "/models");
+}
+
+function openModels(provider, models) {
+  const copy = el("button", { type: "button", class: "btn btn-sm btn-ghost", text: t("复制清单", "providers.models.copy") });
+  copy.addEventListener("click", () => copyText(models.join("\n"), t("模型清单已复制", "providers.models.copied")));
+  openDialog({
+    title: t(`模型 · ${provider.id}`, "providers.models.title", provider.id),
+    body: el("div", { class: "providers-model-dialog" }, [
+      el("p", {
+        class: "section-caption",
+        text: t(
+          `${models.length} 个模型，调用名已含前缀；可直接填入 OPENAI_MODEL。`,
+          "providers.models.caption",
+          models.length,
+        ),
+      }),
+      el("ul", { class: "providers-model-list-dialog mono" }, models.map((model) => el("li", { text: model }))),
+      copy,
+    ]),
+    actions: [{ label: t("关闭", "common.close") }],
+  });
 }
 
 async function load() {
@@ -679,30 +751,44 @@ function toPayload(provider) {
   };
 }
 
+const openAddEditor = () => {
+  if (!store.get("providers")) {
+    toast(t("请先刷新提供商列表", "providers.error.notLoaded"), true);
+    return;
+  }
+  openEditor(null, "add");
+};
+
 export default {
   id: "providers",
-  title: "提供商",
-  sub: "管理内置与自定义上游提供商；密钥只显示掩码。",
+  title: "上游提供商",
+  sub: "管理内置 OpenCode 通道与自定义 OpenAI 兼容上游；密钥只显示掩码。",
   show() {
-    ensureChrome();
-    load();
+    if (!store.get("providers")) load();
+    else render(store.get("providers"));
   },
   refresh() {
     return loadProviders();
   },
   init() {
-    ensureChrome();
     store.on("providers", render);
-    $("#providers-add")?.addEventListener("click", () => {
-      if (!store.get("providers")) {
-        toast(t("请先刷新提供商列表", "providers.error.notLoaded"), true);
-        return;
-      }
-      openEditor(null, "add");
-    });
-    onChange(() => {
-      ensureChrome();
+    $("#providers-add")?.addEventListener("click", openAddEditor);
+    $("#providers-empty-add")?.addEventListener("click", openAddEditor);
+    $("#providers-search")?.addEventListener("input", (event) => {
+      filters.query = event.target.value.trim().toLowerCase();
       render(store.get("providers"));
     });
+    $$("#page-providers .chip-filter").forEach((button) => {
+      button.addEventListener("click", () => {
+        filters.kind = button.dataset.filter;
+        $$("#page-providers .chip-filter").forEach((chip) => {
+          const active = chip === button;
+          chip.classList.toggle("active", active);
+          chip.setAttribute("aria-pressed", active ? "true" : "false");
+        });
+        render(store.get("providers"));
+      });
+    });
+    onChange(() => render(store.get("providers")));
   },
 };

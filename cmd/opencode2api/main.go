@@ -51,7 +51,7 @@ func main() {
 	hub := telemetry.LogHub(cfg.Logging.RingSize)
 	redactor := config.SecretRedactor()
 	redactor.Replace(cfg)
-	logger := telemetry.StructuredLogger(level, hub, redactor)
+	logger := telemetry.StructuredLoggerFormat(level, hub, redactor, cfg.Logging.Format)
 	monitor := telemetry.Monitor()
 	manager, err := gateway.RuntimeManager(ctx, *configPath, cfg, logger, monitor, hub, redactor, level)
 	if err != nil {

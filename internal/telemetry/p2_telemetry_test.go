@@ -2,7 +2,6 @@ package telemetry
 
 import (
 	"bytes"
-	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -185,6 +184,101 @@ func TestStructuredLoggerRedacts(t *testing.T) {
 	events, _ = hub.Recent(1, 0)
 	if len(events) != 1 || events[0].Fields["session_token"] != "***" {
 		t.Errorf("bound fields = %#v", events)
+	}
+}
+
+func TestConsoleLoggerRendersReadableLine(t *testing.T) {
+	hub := LogHub(100)
+	var buf bytes.Buffer
+	level := new(slog.LevelVar)
+	level.Set(slog.LevelDebug)
+	logger := structuredLoggerFormat(&buf, level, hub, testRedactor("sk-test"), "text", false)
+
+	logger.Warn("OpenCode capability catalog refresh failed",
+		"component", "models",
+		"event", "capability_refresh_failed",
+		"error", errors.New(`Get "https://models.opencode.ai/api.json": dial tcp 104.18.10.66:443: i/o timeout`),
+	)
+
+	line := buf.String()
+	if !strings.Contains(line, "WARN ") {
+		t.Errorf("missing level: %q", line)
+	}
+	if !strings.Contains(line, "[models]") {
+		t.Errorf("missing component: %q", line)
+	}
+	if !strings.Contains(line, "event=capability_refresh_failed") {
+		t.Errorf("missing event: %q", line)
+	}
+	if strings.Contains(line, "104.18.10.66") {
+		t.Errorf("raw address leaked into console: %q", line)
+	}
+	if !strings.Contains(line, "models.opencode.ai: timed out (i/o timeout)") {
+		t.Errorf("error not humanized: %q", line)
+	}
+	events, _ := hub.Recent(0, 0)
+	if len(events) != 1 || !strings.Contains(fmt.Sprint(events[0].Fields["error"]), "dial tcp") {
+		t.Errorf("hub should keep the raw error: %#v", events)
+	}
+}
+
+func TestConsoleLoggerGroupsAndRedacts(t *testing.T) {
+	hub := LogHub(100)
+	var buf bytes.Buffer
+	level := new(slog.LevelVar)
+	level.Set(slog.LevelDebug)
+	logger := structuredLoggerFormat(&buf, level, hub, testRedactor("sk-test"), "text", false)
+
+	logger.With("component", "gateway").WithGroup("upstream").
+		Info("dialing sk-test", "host", "example.test", "authorization", "Bearer sk-test")
+
+	line := buf.String()
+	if !strings.Contains(line, "[gateway]") {
+		t.Errorf("missing component: %q", line)
+	}
+	if !strings.Contains(line, "upstream.host=example.test") {
+		t.Errorf("missing grouped field: %q", line)
+	}
+	if strings.Contains(line, "sk-test") {
+		t.Errorf("secret leaked: %q", line)
+	}
+	if !strings.Contains(line, "upstream.authorization=***") {
+		t.Errorf("missing mask: %q", line)
+	}
+}
+
+func TestConsoleFormatSelection(t *testing.T) {
+	tests := map[string]struct {
+		format string
+		tty    bool
+		want   bool
+	}{
+		"json":       {"json", true, false},
+		"text":       {"text", false, true},
+		"auto tty":   {"auto", true, true},
+		"auto pipe":  {"auto", false, false},
+		"unset tty":  {"", true, true},
+		"unset pipe": {"", false, false},
+	}
+	for name, test := range tests {
+		if got := consoleFormat(test.format, test.tty); got != test.want {
+			t.Errorf("%s: consoleFormat(%q, %v) = %v, want %v", name, test.format, test.tty, got, test.want)
+		}
+	}
+}
+
+func TestHumanizeError(t *testing.T) {
+	tests := map[string]string{
+		`Get "https://models.opencode.ai/api.json": dial tcp 104.18.10.66:443: i/o timeout`: "models.opencode.ai: timed out (i/o timeout)",
+		`Get "https://api.example.test/x": context deadline exceeded`:                       "api.example.test: timed out (deadline exceeded)",
+		`dial tcp 10.0.0.1:443: connect: connection refused`:                                "connection refused",
+		`lookup missing.test: no such host`:                                                 "host not found",
+		`synthetic failure`:                                                                 "synthetic failure",
+	}
+	for input, want := range tests {
+		if got := humanizeError(input); got != want {
+			t.Errorf("humanizeError(%q) = %q, want %q", input, got, want)
+		}
 	}
 }
 
@@ -716,14 +810,5 @@ func TestRecoverUsesChatErrorShape(t *testing.T) {
 	}
 }
 
-func TestMetaContextRoundTrip(t *testing.T) {
-	ctx := context.Background()
-	if MetaFromContext(ctx) != nil {
-		t.Error("expected nil from empty context")
-	}
-	meta := &RequestMeta{Request: "r"}
-	ctx = WithRequestMeta(ctx, meta)
-	if got := MetaFromContext(ctx); got != meta {
-		t.Errorf("MetaFromContext = %#v", got)
-	}
-}
+// TestMetaFromRequest also covers the context round trip that a bare
+// context carries no meta and WithRequestMeta/MetaFromContext are inverse.

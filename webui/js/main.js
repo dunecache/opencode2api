@@ -103,6 +103,17 @@ $$(".nav-item").forEach((button) => {
   button.addEventListener("click", () => openPage(button.dataset.page));
 });
 
+// In-page shortcuts (for example "manage providers" on the overview) jump
+// between pages without a full reload, the same way the sidebar does.
+document.addEventListener("click", (event) => {
+  const trigger = event.target.closest("[data-goto]");
+  if (!trigger) return;
+  const id = trigger.dataset.goto;
+  if (!byId.has(id)) return;
+  event.preventDefault();
+  openPage(id);
+});
+
 $("#refresh-now").addEventListener("click", async () => {
   await Promise.all([refreshMonitor(), loadConfig(), loadDebugModels()]);
   await current?.refresh?.();

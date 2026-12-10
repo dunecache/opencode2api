@@ -47,17 +47,17 @@
             <button class="nav-item" data-page="diagnostics" data-i18n="nav.diagnostics">诊断</button>
           </div>
           <div class="nav-group">
-            <div class="nav-group-title" data-i18n="nav.group.integration">接入</div>
-            <button class="nav-item" data-page="access" data-i18n="nav.access">接入指南</button>
-            <button class="nav-item" data-page="api-keys" data-i18n="nav.api-keys">API Key 管理</button>
-          </div>
-          <div class="nav-group">
-            <div class="nav-group-title" data-i18n="nav.group.models">模型</div>
-            <button class="nav-item" data-page="providers" data-i18n="nav.providers">提供商</button>
+            <div class="nav-group-title" data-i18n="nav.group.upstreams">上游与模型</div>
+            <button class="nav-item" data-page="providers" data-i18n="nav.providers">上游提供商</button>
             <button class="nav-item" data-page="model-quotas" data-i18n="nav.model-quotas">
               模型与额度
             </button>
             <button class="nav-item" data-page="rotation" data-i18n="nav.rotation">模型轮转</button>
+          </div>
+          <div class="nav-group">
+            <div class="nav-group-title" data-i18n="nav.group.integration">接入</div>
+            <button class="nav-item" data-page="access" data-i18n="nav.access">接入指南</button>
+            <button class="nav-item" data-page="api-keys" data-i18n="nav.api-keys">API Key 管理</button>
           </div>
           <div class="nav-group">
             <div class="nav-group-title" data-i18n="nav.group.system">系统</div>
@@ -98,7 +98,29 @@
               <button class="tab active" data-tab="summary" role="tab" aria-selected="true" data-i18n="overview.tab.summary">概览</button>
               <button class="tab" data-tab="usage" role="tab" aria-selected="false" data-i18n="overview.tab.usage">用量</button>
             </div>
-            <div data-panel="summary" class="stack" role="tabpanel">
+            <div data-panel="summary" class="stack ov-panel" role="tabpanel">
+              <section class="ov-hero">
+                <div class="ov-hero-main">
+                  <span class="ov-live" data-i18n="overview.hero.live">实时运行状态</span>
+                  <h2 class="ov-hero-title" data-i18n="overview.hero.title">运营概览</h2>
+                  <p class="ov-hero-sub" data-i18n="overview.hero.sub">
+                    最近 60 分钟的路由健康、上游资源与请求分布，每 3 秒自动刷新。
+                  </p>
+                </div>
+                <div class="ov-hero-actions">
+                  <button
+                    class="btn btn-sm"
+                    type="button"
+                    data-goto="providers"
+                    data-i18n="overview.upstream.manage"
+                  >
+                    管理提供商
+                  </button>
+                  <button class="btn btn-sm btn-ghost" type="button" data-goto="diagnostics" data-i18n="overview.hero.diagnostics">
+                    打开诊断
+                  </button>
+                </div>
+              </section>
               <section id="overview-checklist" class="section hidden">
                 <div class="section-head">
                   <div>
@@ -108,29 +130,56 @@
                 </div>
                 <div id="guide-steps" class="guide"></div>
               </section>
-              <div class="metrics">
-                <div class="metric">
+              <div class="metrics ov-metrics ov-metrics-summary">
+                <div class="metric ov-metric">
                   <div class="metric-label" data-i18n="overview.requests">近 1 小时请求</div>
                   <div id="m-total" class="metric-value">—</div>
                   <div class="metric-note" data-i18n="overview.hour">最近 60 分钟</div>
                 </div>
-                <div class="metric">
+                <div class="metric ov-metric">
                   <div class="metric-label" data-i18n="overview.success">成功率</div>
                   <div id="m-rate" class="metric-value">—</div>
                   <div class="metric-note" data-i18n="overview.http2xx">HTTP 2xx–3xx</div>
                 </div>
-                <div class="metric">
+                <div class="metric ov-metric">
                   <div class="metric-label" data-i18n="overview.p95">P95 延迟</div>
                   <div id="m-p95" class="metric-value">—</div>
                   <div class="metric-note" data-i18n="overview.endToEnd">端到端毫秒</div>
                 </div>
-                <div class="metric">
+                <div class="metric ov-metric">
                   <div class="metric-label" data-i18n="overview.active">活跃 / 流式</div>
                   <div id="m-active" class="metric-value">—</div>
                   <div class="metric-note" data-i18n="overview.concurrent">当前并发</div>
                 </div>
               </div>
-              <div class="split">
+              <section class="section">
+                <div class="section-head">
+                  <div>
+                    <h2 class="section-title" data-i18n="overview.upstream.title">上游提供商</h2>
+                    <p class="section-caption" data-i18n="overview.upstream.caption">
+                      内置 OpenCode 通道与自定义提供商；每个上游以掩码计数显示密钥与已暴露模型。
+                    </p>
+                  </div>
+                  <button class="btn btn-sm btn-ghost" type="button" data-goto="providers" data-i18n="overview.upstream.manage">
+                    管理提供商
+                  </button>
+                </div>
+                <div class="table-wrap">
+                  <table class="table">
+                    <thead>
+                      <tr>
+                        <th data-i18n="providers.col.provider">提供商</th>
+                        <th data-i18n="providers.col.kind">类型</th>
+                        <th class="num" data-i18n="providers.col.models">模型</th>
+                        <th class="num" data-i18n="providers.col.keys">密钥</th>
+                        <th data-i18n="providers.col.discovery">模型发现</th>
+                      </tr>
+                    </thead>
+                    <tbody id="overview-providers"></tbody>
+                  </table>
+                </div>
+              </section>
+              <div class="split ov-resources">
                 <section class="section">
                   <div class="section-head">
                     <div>
@@ -153,8 +202,14 @@
                 <section class="section">
                   <div class="section-head">
                     <div>
-                      <h2 class="section-title" data-i18n="overview.keys.title">Key 池</h2>
+                      <h2 class="section-title" data-i18n="overview.keys.title">OpenCode 密钥池</h2>
+                      <p class="section-caption" data-i18n="overview.keys.caption">
+                        Zen / Go 密钥的冷却与代理绑定；自定义提供商的密钥在提供商页管理。
+                      </p>
                     </div>
+                    <button class="btn btn-sm btn-ghost" type="button" data-goto="providers" data-i18n="overview.upstream.manage">
+                      管理提供商
+                    </button>
                   </div>
                   <div class="table-wrap">
                     <table class="table">
@@ -177,27 +232,27 @@
                     <p class="section-caption" data-i18n="overview.distribution.caption">最近一小时，各取前 10。</p>
                   </div>
                 </div>
-                <div id="breakdowns" class="split"></div>
+                <div id="breakdowns" class="split ov-breakdowns"></div>
               </section>
             </div>
             <div data-panel="usage" class="stack hidden" role="tabpanel">
-              <div class="metrics">
-                <div class="metric">
+              <div class="metrics ov-metrics ov-metrics-usage">
+                <div class="metric ov-metric">
                   <div class="metric-label" data-i18n="usage.coverage">用量覆盖率</div>
                   <div id="u-coverage" class="metric-value">—</div>
                   <div class="metric-note" data-i18n="usage.coverage.note">有 Token 回报 / 推理请求</div>
                 </div>
-                <div class="metric">
+                <div class="metric ov-metric">
                   <div class="metric-label" data-i18n="usage.total">Token 总量</div>
                   <div id="u-total" class="metric-value">—</div>
                   <div class="metric-note" data-i18n="usage.hour">最近 60 分钟</div>
                 </div>
-                <div class="metric">
+                <div class="metric ov-metric">
                   <div class="metric-label" data-i18n="usage.cached">缓存 Token</div>
                   <div id="u-cached" class="metric-value">—</div>
                   <div class="metric-note" data-i18n="usage.cached.note">上游回报的缓存命中</div>
                 </div>
-                <div class="metric">
+                <div class="metric ov-metric">
                   <div class="metric-label" data-i18n="usage.reasoning">推理 Token</div>
                   <div id="u-reasoning" class="metric-value">—</div>
                   <div class="metric-note" data-i18n="usage.reasoning.note">上游回报的推理用量</div>
@@ -213,7 +268,7 @@
                 <div id="usage-trend" class="trend"></div>
                 <div id="usage-trend-meta" class="trend-meta"></div>
               </section>
-              <div class="split">
+              <div class="split ov-usage-grid">
                 <section class="section">
                   <div class="section-head">
                     <div>
@@ -350,7 +405,7 @@
                         <th data-i18n="diagnostics.col.time">时间</th>
                         <th>Request ID</th>
                         <th data-i18n="diagnostics.col.model">模型</th>
-                        <th data-i18n="diagnostics.col.tier">Tier</th>
+                        <th data-i18n="diagnostics.col.upstream">上游</th>
                         <th data-i18n="diagnostics.col.channel">通道</th>
                         <th data-i18n="diagnostics.col.tail">Key 尾码</th>
                         <th class="num" data-i18n="diagnostics.col.attempts">尝试</th>
@@ -462,7 +517,7 @@
                   <div>
                     <h2 class="section-title" data-i18n="diagnostics.models.title">模型路由表</h2>
                     <p class="section-caption" data-i18n="diagnostics.models.caption">
-                      显式协议、匿名资格来源与成本判断。
+                      每个模型归属一个上游：OpenCode 内置通道或自定义提供商，以及其显式协议、匿名资格与成本判断。
                     </p>
                   </div>
                   <input
@@ -477,6 +532,7 @@
                     <thead>
                       <tr>
                         <th data-i18n="diagnostics.models.col.model">模型</th>
+                        <th data-i18n="diagnostics.models.col.provider">提供商</th>
                         <th data-i18n="diagnostics.models.col.protocol">原生协议</th>
                         <th data-i18n="diagnostics.models.col.route">路由</th>
                         <th data-i18n="diagnostics.models.col.eligibility">匿名资格</th>
@@ -604,7 +660,7 @@
                     <span id="api-key-count" class="section-caption"></span>
                   </h2>
                   <p class="section-caption" data-i18n="apikeys.list.caption">
-                    此处管理 Gateway 的调用方访问权限；OpenCode 上游密钥在配置中心管理。
+                    此处管理 Gateway 的调用方访问权限；OpenCode 上游密钥在配置中心管理，自定义上游在「上游提供商」页管理。
                   </p>
                 </div>
                 <button id="api-key-refresh" class="btn btn-sm" data-i18n="apikeys.list.refresh">
@@ -680,6 +736,9 @@
                   </div>
                   <button id="quota-refresh" class="btn btn-sm" data-i18n="quotas.refresh">刷新额度</button>
                 </div>
+                <p class="section-caption" data-i18n="quotas.scope">
+                  这些窗口仅覆盖 OpenCode Go 订阅；自定义提供商的额度与限流由各自上游管理，网关不代为查询。
+                </p>
                 <div class="field">
                   <label for="quota-account">Go Key</label>
                   <select id="quota-account"></select>
@@ -775,7 +834,7 @@
                 <div>
                   <h2 class="section-title" data-i18n="rotation.title">SOTA / 甜点模型轮转</h2>
                   <p class="section-caption" data-i18n="rotation.caption">
-                    成功后继续使用当前模型；额度不足或错误时按顺序切换，仅使用 OpenCode Go。
+                    成功后继续使用当前模型；额度不足或错误时按顺序切换，仅使用内置 OpenCode Go 通道。自定义提供商的模型请按名称直接调用，不经由此别名。
                   </p>
                 </div>
                 <button id="rotation-refresh" class="btn btn-sm" data-i18n="rotation.refresh">刷新状态</button>
@@ -878,6 +937,14 @@
                     </div>
                     <button id="reveal" type="button" class="btn btn-sm" data-i18n="config.secrets.reveal">
                       二次验证查看
+                    </button>
+                  </div>
+                  <div class="config-point">
+                    <p class="config-warning" data-i18n="config.secrets.scope">
+                      本页管理内置 OpenCode 通道的旧配置：Zen / Go 密钥与匿名开关合成为三条内置提供商。自定义上游请在「上游提供商」页添加；一旦覆盖，该通道以那里的配置为准。
+                    </p>
+                    <button class="btn btn-sm" type="button" data-goto="providers" data-i18n="config.secrets.openProviders">
+                      打开上游提供商
                     </button>
                   </div>
                   <div class="form-grid">
@@ -1207,6 +1274,14 @@
                       </select>
                     </div>
                     <div class="field">
+                      <label for="c-format" data-i18n="config.performance.format">控制台格式</label>
+                      <select id="c-format">
+                        <option value="auto">auto</option>
+                        <option value="text">text</option>
+                        <option value="json">json</option>
+                      </select>
+                    </div>
+                    <div class="field">
                       <label for="c-ring" data-i18n="config.performance.ring">日志 Ring Size</label>
                       <input id="c-ring" type="number" />
                     </div>
@@ -1232,30 +1307,128 @@
           </section>
 
           <section id="page-providers" class="page hidden">
+            <div class="metrics" id="providers-metrics">
+              <div class="metric">
+                <div class="metric-label" data-i18n="providers.metric.total">提供商</div>
+                <div id="providers-metric-total" class="metric-value">—</div>
+                <div class="metric-note" data-i18n="providers.metric.totalNote">内置通道 + 自定义上游</div>
+              </div>
+              <div class="metric">
+                <div class="metric-label" data-i18n="providers.metric.custom">自定义提供商</div>
+                <div id="providers-metric-custom" class="metric-value">—</div>
+                <div class="metric-note" data-i18n="providers.metric.customNote">OpenAI 兼容或其他网关</div>
+              </div>
+              <div class="metric">
+                <div class="metric-label" data-i18n="providers.metric.models">已暴露模型</div>
+                <div id="providers-metric-models" class="metric-value">—</div>
+                <div class="metric-note" data-i18n="providers.metric.modelsNote">含模型发现补充的名称</div>
+              </div>
+              <div class="metric">
+                <div class="metric-label" data-i18n="providers.metric.keys">上游密钥</div>
+                <div id="providers-metric-keys" class="metric-value">—</div>
+                <div class="metric-note" data-i18n="providers.metric.keysNote">仅掩码计数，不含调用方 API Key</div>
+              </div>
+            </div>
             <section class="section">
               <div class="section-head">
                 <div>
-                  <h2 class="section-title" data-i18n="page.providers.title">提供商</h2>
-                  <p class="section-caption" data-i18n="page.providers.sub">管理内置与自定义上游提供商；密钥只显示掩码。</p>
+                  <h2 class="section-title" data-i18n="page.providers.title">上游提供商</h2>
+                  <p class="section-caption" data-i18n="page.providers.sub">
+                    管理内置 OpenCode 通道与自定义 OpenAI 兼容上游；密钥只显示掩码。
+                  </p>
                 </div>
-                <button id="providers-add" type="button" class="btn btn-sm btn-primary" data-i18n="providers.add">添加提供商</button>
+                <button id="providers-add" type="button" class="btn btn-sm btn-primary" data-i18n="providers.add">
+                  添加提供商
+                </button>
               </div>
-              <p class="section-caption" data-i18n="providers.legacyHint">内置 OpenCode 提供商的地址和密钥来自配置中心的 Zen/Go 密钥与上游设置；覆盖后该通道改由自定义配置驱动，可随时恢复为旧配置。</p>
-              <div class="table-wrap">
-                <table class="table providers-table">
-                  <thead><tr>
-                    <th data-i18n="providers.col.provider">提供商</th>
-                    <th data-i18n="providers.col.kind">类型</th>
-                    <th data-i18n="providers.col.style">接口风格</th>
-                    <th data-i18n="providers.col.baseUrl">Base URL</th>
-                    <th data-i18n="providers.col.keys">密钥</th>
-                    <th data-i18n="providers.col.models">模型</th>
-                    <th data-i18n="providers.col.discovery">模型发现</th>
-                    <th data-i18n="providers.col.actions">操作</th>
-                  </tr></thead>
-                  <tbody id="providers-rows"></tbody>
-                </table>
+              <div class="providers-toolbar">
+                <div class="field providers-search">
+                  <label for="providers-search" data-i18n="providers.search">搜索提供商（ID 或 Base URL）</label>
+                  <input id="providers-search" type="search" autocomplete="off" spellcheck="false" />
+                </div>
+                <div
+                  class="providers-filters"
+                  role="group"
+                  aria-label="按类型筛选"
+                  data-i18n-attr="aria-label:providers.filterGroup"
+                >
+                  <button class="chip-filter active" type="button" data-filter="all" aria-pressed="true" data-i18n="providers.filter.all">
+                    全部
+                  </button>
+                  <button class="chip-filter" type="button" data-filter="opencode" aria-pressed="false" data-i18n="providers.filter.opencode">
+                    OpenCode
+                  </button>
+                  <button class="chip-filter" type="button" data-filter="openai-compatible" aria-pressed="false" data-i18n="providers.filter.compatible">
+                    OpenAI 兼容
+                  </button>
+                  <button class="chip-filter" type="button" data-filter="custom" aria-pressed="false" data-i18n="providers.filter.custom">
+                    自定义
+                  </button>
+                </div>
               </div>
+              <p class="config-warning" data-i18n="providers.legacyHint">
+                内置 OpenCode 提供商的地址和密钥来自配置中心的 Zen/Go 密钥与上游设置；覆盖后该通道改由自定义配置驱动，可随时恢复为旧配置。
+              </p>
+              <div class="providers-group">
+                <div class="providers-group-head">
+                  <h3 class="providers-group-title" data-i18n="providers.group.builtin">内置 OpenCode 通道</h3>
+                  <p class="section-caption" data-i18n="providers.group.builtinHint">
+                    Zen / Go / 匿名三条通道，源自配置中心的旧密钥字段；自定义配置可整体覆盖其中一条。
+                  </p>
+                </div>
+                <div class="table-wrap">
+                  <table class="table providers-table">
+                    <thead>
+                      <tr>
+                        <th data-i18n="providers.col.provider">提供商</th>
+                        <th data-i18n="providers.col.kind">类型</th>
+                        <th data-i18n="providers.col.style">接口风格</th>
+                        <th data-i18n="providers.col.baseUrl">Base URL</th>
+                        <th class="num" data-i18n="providers.col.keys">密钥</th>
+                        <th data-i18n="providers.col.models">模型</th>
+                        <th data-i18n="providers.col.discovery">模型发现</th>
+                        <th data-i18n="providers.col.actions">操作</th>
+                      </tr>
+                    </thead>
+                    <tbody id="providers-rows-builtin"></tbody>
+                  </table>
+                </div>
+              </div>
+              <div class="providers-group">
+                <div class="providers-group-head">
+                  <h3 class="providers-group-title" data-i18n="providers.group.custom">自定义提供商</h3>
+                  <p class="section-caption" data-i18n="providers.group.customHint">
+                    OpenAI 兼容或 Anthropic 风格的上游；模型经“前缀/模型名”暴露，转发时去掉前缀。
+                  </p>
+                </div>
+                <div class="table-wrap" id="providers-custom-table">
+                  <table class="table providers-table">
+                    <thead>
+                      <tr>
+                        <th data-i18n="providers.col.provider">提供商</th>
+                        <th data-i18n="providers.col.kind">类型</th>
+                        <th data-i18n="providers.col.style">接口风格</th>
+                        <th data-i18n="providers.col.baseUrl">Base URL</th>
+                        <th class="num" data-i18n="providers.col.keys">密钥</th>
+                        <th data-i18n="providers.col.models">模型</th>
+                        <th data-i18n="providers.col.discovery">模型发现</th>
+                        <th data-i18n="providers.col.actions">操作</th>
+                      </tr>
+                    </thead>
+                    <tbody id="providers-rows-custom"></tbody>
+                  </table>
+                </div>
+                <div id="providers-custom-empty" class="providers-empty hidden">
+                  <h4 data-i18n="providers.empty.title">尚未添加自定义提供商</h4>
+                  <p data-i18n="providers.empty.body">
+                    添加一个 OpenAI 兼容上游后，它的模型会与 OpenCode 通道一起出现在 /v1/models 中。
+                  </p>
+                  <button id="providers-empty-add" type="button" class="btn btn-sm btn-primary" data-i18n="providers.add">
+                    添加提供商
+                  </button>
+                </div>
+              </div>
+              <p id="providers-summary" class="section-caption providers-summary" role="status" aria-live="polite"></p>
             </section>
           </section>
 

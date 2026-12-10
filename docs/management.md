@@ -75,6 +75,7 @@ Common management defaults:
 | `webui.enabled` | Disabled in built-in defaults; enabled in the example. |
 | `webui.listen` | `0.0.0.0:8081`. |
 | `logging.level` | `info`; supports `debug`, `info`, `warn`, and `error`. |
+| `logging.format` | `auto`; `text` renders a readable console line, `json` forces structured output, and `auto` picks text only when stdout is a terminal. Applies after restart. |
 | `logging.ring_size` | `2000`; range 100–50,000. |
 | `logging.dump_request_bodies` | `false`; also requires debug logging, capped at 64 KiB per prepared body. |
 | `models.active_probes` | `false`; real traffic supplies default availability observations. |

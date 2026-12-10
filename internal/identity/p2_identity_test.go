@@ -316,19 +316,9 @@ func TestCanonicalSessionID(t *testing.T) {
 	}
 }
 
-func TestScopedSessionID(t *testing.T) {
-	official := "ses_000000000ffeABCDEFGHIJKLMN"
-	if got := scopedSessionID("scope", official); got != official {
-		t.Errorf("official session scoped: %q", got)
-	}
-	if got := scopedSessionID("scope", "plain"); got != CanonicalSessionID("scope\x00plain") {
-		t.Errorf("scoped plain = %q", got)
-	}
-	if scopedSessionID("a", "x") == scopedSessionID("b", "x") {
-		t.Error("scopes do not separate sessions")
-	}
-}
-
+// TestDeriveRequestIDsHeaderSignal covers scopedSessionID through
+// DeriveRequestIDs: official IDs pass through, plain IDs are scoped, and two
+// scopes never share a session.
 func TestBase62Fixed(t *testing.T) {
 	tests := []struct {
 		n     int64

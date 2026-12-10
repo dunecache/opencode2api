@@ -111,6 +111,7 @@ func TestP2PricingStoreMalformedCache(t *testing.T) {
 }
 
 func TestP2PricingRefreshSuccessWritesCache(t *testing.T) {
+	t.Parallel()
 	payload := `{"opencode":{"models":{"m1":{"id":"m1","cost":{"input":0,"output":0},"limit":{"context":2048}}}}}`
 	store := PricingStore("", nil)
 	store.cachePath = filepath.Join(t.TempDir(), "metadata.json")
@@ -134,6 +135,11 @@ func TestP2PricingRefreshSuccessWritesCache(t *testing.T) {
 	}
 	if _, err := os.Stat(store.cachePath); err != nil {
 		t.Fatalf("cache file not written: %v", err)
+	}
+	if info, err := os.Stat(store.cachePath); err != nil {
+		t.Fatalf("stat: %v", err)
+	} else if info.Mode().Perm() != 0o600 {
+		t.Fatalf("mode = %v, want 0600", info.Mode().Perm())
 	}
 
 	reloaded := PricingStore("", nil)
@@ -189,6 +195,7 @@ func TestP2PricingRefreshClientProviderFallback(t *testing.T) {
 }
 
 func TestP2PricingStartRefreshesAndStops(t *testing.T) {
+	t.Parallel()
 	payload := `{"opencode":{"models":{"m1":{"id":"m1","cost":{"input":0,"output":0}}}}}`
 	store := PricingStore("", nil)
 	store.endpoint = "http://metadata.test/api.json"
@@ -314,33 +321,6 @@ func TestP2MetadataDeprecated(t *testing.T) {
 	}
 	if metadataDeprecated(map[string]any{"status": "active"}) {
 		t.Fatal("active model reported deprecated")
-	}
-}
-
-func TestP2PricingCacheSaveRoundTrip(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "pricing.json")
-	now := time.Now().UTC()
-	cache := modelMetadataCache{UpdatedAt: now, Models: map[string]Price{
-		"m": {ID: "m", Input: float64Ptr(0), Output: float64Ptr(0)},
-	}}
-	if err := saveMetadataCache(path, cache); err != nil {
-		t.Fatalf("saveMetadataCache: %v", err)
-	}
-	info, err := os.Stat(path)
-	if err != nil {
-		t.Fatalf("stat: %v", err)
-	}
-	if info.Mode().Perm() != 0o600 {
-		t.Fatalf("mode = %v, want 0600", info.Mode().Perm())
-	}
-
-	store := PricingStore("", nil)
-	store.cachePath = path
-	if err := store.loadCache(); err != nil {
-		t.Fatalf("loadCache: %v", err)
-	}
-	if price, ok := store.Price("m"); !ok || price.ID != "m" {
-		t.Fatalf("Price(m) = %+v, %v", price, ok)
 	}
 }
 

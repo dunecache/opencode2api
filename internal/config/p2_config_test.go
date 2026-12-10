@@ -175,6 +175,7 @@ func TestP2NormalizeRejectsInvalidConfig(t *testing.T) {
 		"anon exits negative": func(c *Config) { c.Performance.MaxAnonymousExits = -1 },
 		"block negative":      func(c *Config) { c.Performance.FreeTierBlockSeconds = -1 },
 		"log level":           func(c *Config) { c.Logging.Level = "trace" },
+		"log format":          func(c *Config) { c.Logging.Format = "xml" },
 		"ring size":           func(c *Config) { c.Logging.RingSize = 10 },
 		"short password":      func(c *Config) { c.WebUI.Password = "short" },
 		"webui listen": func(c *Config) {
@@ -429,21 +430,24 @@ func TestP2SecretRedactorEmpty(t *testing.T) {
 	}
 }
 
+// precomputedPasswordHash is an argon2id hash of "sk-test-password" produced
+// by HashPassword. VerifyPassword re-derives the key on every call, so tests
+// pin one fixture instead of paying a fresh 64 MiB derivation per case; a
+// change to the argon2 parameters in password.go makes this fixture stop
+// verifying, which keeps the coupling checked.
+const precomputedPasswordHash = "$argon2id$v=19$m=65536,t=3,p=2$pZZqdY2P4CqDYxGdNOywgg$2ZJLamugXwJ7vsb6qLLFh0r8ipSaFNEpR/qcUO8vOBU"
+
 func TestP2HashAndVerifyPassword(t *testing.T) {
 	if _, err := HashPassword("short"); err == nil {
 		t.Fatal("expected short password error")
 	}
-	encoded, err := HashPassword("sk-test-password")
-	if err != nil {
-		t.Fatalf("HashPassword: %v", err)
+	if !strings.HasPrefix(precomputedPasswordHash, "$argon2id$v=19$m=65536,t=3,p=2$") {
+		t.Fatalf("unexpected hash format: %q", precomputedPasswordHash)
 	}
-	if !strings.HasPrefix(encoded, "$argon2id$v=19$") {
-		t.Fatalf("unexpected hash format: %q", encoded)
-	}
-	if !VerifyPassword(encoded, "sk-test-password") {
+	if !VerifyPassword(precomputedPasswordHash, "sk-test-password") {
 		t.Fatal("valid password did not verify")
 	}
-	if VerifyPassword(encoded, "sk-test-wrong") {
+	if VerifyPassword(precomputedPasswordHash, "sk-test-wrong") {
 		t.Fatal("wrong password verified")
 	}
 
@@ -572,7 +576,7 @@ func TestP2LoadDefaultsAndComments(t *testing.T) {
 	if cfg.Prefer != TierGo || cfg.Retry.MaxAttempts != 3 || cfg.Models.RefreshSeconds != 300 {
 		t.Fatalf("defaults not applied: %+v", cfg)
 	}
-	if cfg.Logging.Level != "info" || cfg.Logging.RingSize != 2000 {
+	if cfg.Logging.Level != "info" || cfg.Logging.Format != "auto" || cfg.Logging.RingSize != 2000 {
 		t.Fatalf("logging defaults not applied: %+v", cfg.Logging)
 	}
 	if cfg.WebUI.SessionTTLMinutes != 720 {

@@ -43,6 +43,7 @@
   },
   "logging": {
     "level": "info",
+    "format": "auto",
     "ring_size": 2000,
     "dump_request_bodies": false
   },
